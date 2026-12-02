@@ -153,6 +153,56 @@ footer{margin-top:48px;font-size:13px;color:var(--muted);border-top:1px solid va
   .dh{font-size:12px}
   .seg button{padding:7px 9px;font-size:13px}
 }
+
+/* ---- layered UI additions ---- */
+.phead{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;padding-top:20px}
+.phead h2{font-size:22px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 16px;overflow-x:auto}
+.tabs [role=tab]{border:0;background:none;padding:10px 16px;border-bottom:3px solid transparent;cursor:pointer;color:var(--muted);white-space:nowrap;font-size:15px;margin-bottom:-1px}
+.tabs [role=tab]:hover{color:var(--ink)}
+.tabs [role=tab][aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:700}
+.panel[hidden]{display:none}
+.card.narrow{max-width:900px}
+.fillhead{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+.fillhead .f{flex:1 1 200px;max-width:280px}
+.fillhead select{width:auto}
+.fillfoot{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:12px}
+.grid.fillmode .cell{background:var(--cell)}
+.grid.fillmode .cell::before{display:none}
+.grid.fillmode .cell[data-me="1"]{background:var(--mine)}
+.grid.fillmode .cell[data-me="2"]{background:repeating-linear-gradient(135deg,var(--mine) 0 4px,color-mix(in srgb,var(--mine) 30%,var(--cell)) 4px 8px)}
+.grid.resmode .cell{cursor:default}
+details.more summary{cursor:pointer;color:var(--accent);font-size:14px}
+.cols2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}
+.cols2>*{min-width:0}
+.card.wide{grid-column:1/-1}
+.checks{display:grid;gap:6px;font-size:14px}
+.checks label{display:flex;gap:8px;align-items:center;cursor:pointer}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex:none}
+.substate{font-size:14px;min-height:20px;color:var(--muted)}
+.substate .ok{color:var(--good);font-weight:500}
+.substate .warn{color:var(--warn)}
+.tblwrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}
+.tbl th,.tbl td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl th{font-size:12.5px;color:var(--muted);font-weight:500;white-space:nowrap}
+.tbl td.num{font-variant-numeric:tabular-nums}
+.chip{display:inline-block;font-size:12px;padding:1px 9px;border-radius:99px;background:var(--surface2);color:var(--muted);white-space:nowrap}
+.chip.good{background:color-mix(in srgb,var(--good) 16%,var(--surface));color:var(--good)}
+.chip.wait{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
+.chip.bad{background:color-mix(in srgb,var(--bad) 16%,var(--surface));color:var(--bad)}
+.opt{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.opt:last-of-type{border-bottom:0}
+.optmain{display:flex;gap:10px;cursor:pointer;align-items:flex-start}
+.optmain b{display:block;font-size:15px}
+.optmain small,.opt.soon small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
+.opt.soon{opacity:.6}
+.params{margin-left:27px;font-size:14px;color:var(--muted)}
+.params input{width:64px;display:inline-block;min-height:30px;padding:3px 6px;text-align:center}
+.tl2{margin:0;padding-left:1.3em;display:grid;gap:6px;font-size:14px}
+.logl{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13.5px}
+.logl li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+textarea{resize:vertical;font-family:inherit}
 </style>
 </head>
 <body>
@@ -171,24 +221,75 @@ var el=function(tag,cls,text){var e=document.createElement(tag);if(cls)e.classNa
 var WD=['日','一','二','三','四','五','六'];
 var pad=function(n){return String(n).padStart(2,'0')};
 var TZ=(function(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}catch(_){return 'UTC'}})();
+var DEFAULT_AUTO={nudge:{on:true,after_h:24,max:3},propose:{on:true},autoconfirm:{on:false,min_pct:100},confirmed_mail:{on:true},remind:{on:true},followup:{on:false}};
 
-/* ---------- storage (per browser) ---------- */
+/* ---------- per-browser storage ---------- */
 function lsGet(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(_){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}
 function rnd(n){var a=new Uint8Array(n),s='';crypto.getRandomValues(a);for(var i=0;i<n;i++)s+=(a[i]%36).toString(36);return s}
 var ident=lsGet('overlap.ident',null);
 if(!ident||!ident.pid||!ident.secret){ident={pid:rnd(12),secret:rnd(32),name:''};lsSet('overlap.ident',ident)}
-var hostKeys=lsGet('overlap.hostKeys',{});     // pollId -> host key
-var mine_ids=lsGet('overlap.myPolls',[]);       // polls I created or opened
+var hostKeys=lsGet('overlap.hostKeys',{});
+var myPolls=lsGet('overlap.myPolls',[]);
+var invTokens=lsGet('overlap.invTokens',{});
 
-/* ---------- supabase ---------- */
+/* ---------- backend: Supabase, or an in-memory demo when no config ---------- */
 var cfg=window.OVERLAP_CONFIG||{};
-var sb=null;
-if(cfg.url&&cfg.anonKey&&window.supabase){sb=window.supabase.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:false,autoRefreshToken:false}})}
+var DEMO=!(cfg.url&&cfg.anonKey&&window.supabase);
+var sb=DEMO?makeDemo():window.supabase.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:false,autoRefreshToken:false}});
 async function rpc(name,args){
   var r=await sb.rpc(name,args);
   if(r.error){var e=new Error(r.error.message);e.code=r.error.code;throw e}
   return r.data;
+}
+
+function makeDemo(){
+  var mono=nextMonday(),polls={},resp={},inv={},subs={},log={};
+  function g(rules,days,from,to){
+    var n=(to-from)*2,rows=[];for(var d=0;d<days;d++)rows.push(new Array(n).fill(0));
+    rules.forEach(function(r){r[0].forEach(function(d){for(var h=r[1];h<r[2];h+=0.5){var i=Math.round((h-from)*2);if(rows[d]&&i>=0&&i<n)rows[d][i]=r[3]}})});
+    return rows.map(function(r){return r.join('')}).join('');
+  }
+  var now=Date.now();
+  polls.demo={id:'demo',title:'產品週會（示範）',start:iso(mono),days:7,from:9,to:21,tz:TZ,expected:6,deadline:'',confirmed:null,created:now,automation:JSON.parse(JSON.stringify(DEFAULT_AUTO)),hostKey:'demo-host',hostEmail:''};
+  resp.demo=[
+    {pid:'d1',name:'艾莉',g:g([[[0,1,2,3,4],10,12,1],[[0,1,2,3,4],14,17,1],[[2],19,21,1],[[5],10,12,2]],7,9,21)},
+    {pid:'d2',name:'阿凱',g:g([[[1,3],9,12,1],[[1,3],13,15,2],[[2],14,18,1],[[4],9,11,1]],7,9,21)},
+    {pid:'d3',name:'佩珊',g:g([[[0,2,4],14,18,1],[[1],10,12,2],[[3],19,21,1]],7,9,21)},
+    {pid:'d4',name:'Tom',g:g([[[0,1,2,3,4],15,18,1],[[2],10,12,1],[[5],13,17,2]],7,9,21)}];
+  inv.demo=[
+    {email:'ali@example.com',name:'艾莉',status:'responded',nudges:0,invited:now-3*864e5,last_sent:null},
+    {email:'kai@example.com',name:'阿凱',status:'responded',nudges:1,invited:now-3*864e5,last_sent:now-2*864e5},
+    {email:'shan@example.com',name:'佩珊',status:'responded',nudges:0,invited:now-3*864e5,last_sent:null},
+    {email:'tom@example.com',name:'Tom',status:'responded',nudges:0,invited:now-3*864e5,last_sent:null},
+    {email:'yu@example.com',name:'小宇',status:'invited',nudges:1,invited:now-3*864e5,last_sent:now-864e5},
+    {email:'mei@example.com',name:'小美',status:'invited',nudges:0,invited:now-3*864e5,last_sent:null}];
+  subs.demo={};
+  log.demo=[{kind:'invite',to:'yu@example.com',status:'sent',at:now-3*864e5},{kind:'nudge',to:'yu@example.com',status:'sent',at:now-864e5}];
+  hostKeys.demo='demo-host';if(myPolls.indexOf('demo')<0)myPolls.unshift('demo');
+  function L(id,kind,to){log[id].unshift({kind:kind,to:to,status:'sent',at:Date.now()})}
+  function chkHost(id,k){if(!polls[id]||polls[id].hostKey!==k)throw new Error('not the host')}
+  var H={
+    create_poll:function(a){polls[a.p_id]={id:a.p_id,title:a.p_title,start:a.p_start,days:a.p_days,from:a.p_from,to:a.p_to,tz:a.p_tz,expected:a.p_expected,deadline:a.p_deadline,confirmed:null,created:Date.now(),automation:JSON.parse(JSON.stringify(DEFAULT_AUTO)),hostKey:a.p_host_key,hostEmail:''};resp[a.p_id]=[];inv[a.p_id]=[];subs[a.p_id]={};log[a.p_id]=[];return null},
+    get_poll:function(a){var p=polls[a.p_id];if(!p)return null;var q=JSON.parse(JSON.stringify(p));delete q.hostKey;delete q.hostEmail;return {poll:q,responses:resp[a.p_id].slice()}},
+    upsert_response:function(a){var l=resp[a.p_poll],i=l.findIndex(function(r){return r.pid===a.p_pid}),row={pid:a.p_pid,name:a.p_name,g:a.p_g};if(i>=0)l[i]=row;else l.push(row);
+      if(a.p_invite){var iv=inv[a.p_poll].find(function(x){return x.token===a.p_invite});if(iv)iv.status='responded'}return null},
+    confirm_poll:function(a){chkHost(a.p_id,a.p_host_key);var p=polls[a.p_id];p.confirmed={d:a.p_d,s:a.p_s,len:a.p_len,at:Date.now()};
+      if(p.automation.confirmed_mail.on){inv[a.p_id].forEach(function(i){L(a.p_id,'confirmed',i.email)});Object.keys(subs[a.p_id]).forEach(function(k){if(subs[a.p_id][k].verified)L(a.p_id,'confirmed',subs[a.p_id][k].email)})}return null},
+    unconfirm_poll:function(a){chkHost(a.p_id,a.p_host_key);polls[a.p_id].confirmed=null;return null},
+    delete_poll:function(a){chkHost(a.p_id,a.p_host_key);delete polls[a.p_id];return null},
+    set_automation:function(a){chkHost(a.p_id,a.p_host_key);polls[a.p_id].automation=a.p_settings;if(a.p_host_email!=null)polls[a.p_id].hostEmail=a.p_host_email;return null},
+    add_invites:function(a){chkHost(a.p_id,a.p_host_key);var n=0;a.p_invites.forEach(function(x){var e=String(x.email).toLowerCase();if(inv[a.p_id].some(function(i){return i.email===e}))return;
+      inv[a.p_id].push({email:e,name:x.name||'',status:'invited',nudges:0,invited:Date.now(),last_sent:null,token:rnd(12)});L(a.p_id,'invite',e);n++});return n},
+    nudge_now:function(a){chkHost(a.p_id,a.p_host_key);var n=0;inv[a.p_id].forEach(function(i){if(i.status==='invited'){i.nudges++;i.last_sent=Date.now();L(a.p_id,'nudge',i.email);n++}});return n},
+    host_view:function(a){chkHost(a.p_id,a.p_host_key);return {host_email:polls[a.p_id].hostEmail,subscribers:Object.keys(subs[a.p_id]).filter(function(k){return subs[a.p_id][k].verified}).length,invites:inv[a.p_id].map(function(i){return {email:i.email,name:i.name,status:i.status,nudges:i.nudges,invited:i.invited,last_sent:i.last_sent}}),log:log[a.p_id].slice(0,50)}},
+    subscribe:function(a){subs[a.p_poll][a.p_pid]={email:a.p_email,verified:false,prefs:a.p_prefs};L(a.p_poll,'verify',a.p_email);return null},
+    verify_subscription:function(a){var r=null;Object.keys(subs).forEach(function(pid){Object.keys(subs[pid]).forEach(function(k){if('demo-'+k===a.p_token){subs[pid][k].verified=true;r=pid}})});if(!r)throw new Error('invalid or expired link');return r},
+    my_subscription:function(a){var s=subs[a.p_poll]&&subs[a.p_poll][a.p_pid];if(!s)return null;return {email:s.email.replace(/^(.).*(@.*)$/,'$1***$2'),verified:s.verified,prefs:s.prefs}},
+    unsubscribe:function(a){delete subs[a.p_poll][a.p_pid];return null}
+  };
+  var ch={on:function(){return ch},subscribe:function(){return ch},send:function(){}};
+  return {rpc:function(n,a){try{var r=H[n](a);return Promise.resolve({data:r===undefined?null:JSON.parse(JSON.stringify(r)),error:null})}catch(e){return Promise.resolve({data:null,error:{message:e.message}})}},channel:function(){return ch},removeChannel:function(){}};
 }
 
 /* ---------- helpers ---------- */
@@ -199,58 +300,57 @@ var tmin=function(p,s){var m=p.from*60+s*30;return pad(Math.floor(m/60))+':'+(m%
 function dayDate(p,i){var a=String(p.start).split('-').map(Number);return new Date(a[0],a[1]-1,a[2]+i)}
 function dayLabel(p,i){var d=dayDate(p,i);return {wd:'週'+WD[d.getDay()],md:(d.getMonth()+1)+'/'+d.getDate()}}
 function winLabel(p,w){var l=dayLabel(p,w.d);return l.wd+' '+l.md+' '+tmin(p,w.s)+'–'+tmin(p,w.s+w.len)}
-function parseG(p,str){
-  var n=SL(p),g=[];
-  for(var d=0;d<p.days;d++){var row=[];for(var s=0;s<n;s++){var c=str?str.charCodeAt(d*n+s)-48:0;row.push(c===1||c===2?c:0)}g.push(row)}
-  return g;
-}
+function parseG(p,str){var n=SL(p),g=[];for(var d=0;d<p.days;d++){var row=[];for(var s=0;s<n;s++){var c=str?str.charCodeAt(d*n+s)-48:0;row.push(c===1||c===2?c:0)}g.push(row)}return g}
 function encG(g){return g.map(function(r){return r.join('')}).join('')}
 function setSync(t,cls){var e=$('#sync');e.textContent=t;e.className='sync '+(cls||'')}
-function copyText(t,done,fail){
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fail)}else fail();
-}
+function copyText(t,done,fail){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fail)}else fail()}
+function fmtAt(ms){var d=new Date(ms);return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes())}
+var KIND={invite:'邀請信',nudge:'催促信',verify:'信箱驗證信',proposal:'提案給主辦人',confirmed:'確認信',reminder_1d:'前 1 天提醒',reminder_15m:'前 15 分鐘提醒',followup:'會後跟進'};
+function normPoll(p){return {id:p.id,title:p.title,start:p.start,days:p.days,from:p.from,to:p.to,tz:p.tz,expected:p.expected,deadline:p.deadline,confirmed:p.confirmed,automation:p.automation||DEFAULT_AUTO}}
+function validEmail(s){return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)}
 
 /* ---------- routing ---------- */
 var curView=null;
-function routeId(){var h=location.hash.replace('#','');return h.indexOf('p-')===0?h.slice(2):null}
+function parseHash(){
+  var h=location.hash.replace('#','');
+  if(h.indexOf('verify-')===0)return {verify:h.slice(7)};
+  if(h.indexOf('p-')===0){var r=h.slice(2).split('-');return {id:r[0],inv:r[1]||null}}
+  return {};
+}
 function route(){
   if(curView){curView.destroy();curView=null}
-  var id=routeId();
-  if(!sb){renderSetup();return}
-  if(id)curView=openPoll(id); else renderHome();
+  var r=parseHash();
+  if(r.verify)return doVerify(r.verify);
+  if(r.id){if(r.inv){invTokens[r.id]=r.inv;lsSet('overlap.invTokens',invTokens)}curView=openPoll(r.id)}
+  else renderHome();
 }
 window.addEventListener('hashchange',route);
-
-function renderSetup(){
-  var root=$('#view');root.innerHTML='';
-  var c=el('div','card');c.style.marginTop='24px';
-  c.appendChild(el('h3','','還沒設定資料庫'));
-  c.appendChild(el('p','note','請依 README 建立 Supabase 專案、執行 supabase/schema.sql，並把 Project URL 與 anon key 填進 config.js。'));
-  root.appendChild(c);
-  setSync('尚未設定','demo');
+async function doVerify(tok){
+  var root=$('#view');root.innerHTML='';var c=el('div','card');c.style.marginTop='24px';root.appendChild(c);
+  c.appendChild(el('h3','','確認信箱中…'));
+  try{var pid=await rpc('verify_subscription',{p_token:tok});c.innerHTML='';c.appendChild(el('h3','','信箱已綁定'));c.appendChild(el('p','note','之後會收到這個投票的確認與提醒信。'));
+    var a=el('a','btn primary','回到投票頁');a.href='#p-'+pid;a.style.display='inline-block';a.style.marginTop='12px';c.appendChild(a)}
+  catch(err){c.innerHTML='';c.appendChild(el('h3','','連結無效或已過期'));c.appendChild(el('p','note','請回到投票頁重新綁定信箱。'))}
 }
 
 /* ---------- home ---------- */
 async function renderHome(){
   var root=$('#view');root.innerHTML='';
-  setSync('已連線','live');
-  var wrap=el('div','home');
-  var left=el('div'),lead=el('div','lead');
+  setSync(DEMO?'示範模式：資料只存在這個分頁':'已連線',DEMO?'demo':'live');
+  var wrap=el('div','home'),left=el('div'),lead=el('div','lead');
   lead.appendChild(el('h1','','建立一個投票，把連結丟給大家'));
-  lead.appendChild(el('p','','不用註冊。選日期範圍和每天的時段，大家打開連結塗上有空的時間，最佳時段自動排好。'));
+  lead.appendChild(el('p','','不用註冊。大家打開連結塗上有空的時間，最佳時段自動排好。需要的話，再到「通知」與「工作流」分頁開啟邀請信、催促與確認信。'));
   left.appendChild(lead);
   var card=el('form','card frm');
   card.innerHTML=
     '<label class="f"><span>活動名稱</span><input type="text" id="f-title" maxlength="60" placeholder="例如：產品週會"></label>'+
-    '<div class="row2"><label class="f"><span>起始日期</span><input type="date" id="f-start"></label>'+
-    '<label class="f"><span>天數</span><select id="f-days"><option value="3">3 天</option><option value="5">5 天</option><option value="7" selected>7 天</option><option value="10">10 天</option><option value="14">14 天</option></select></label></div>'+
+    '<div class="row2"><label class="f"><span>起始日期</span><input type="date" id="f-start"></label><label class="f"><span>天數</span><select id="f-days"><option value="3">3 天</option><option value="5">5 天</option><option value="7" selected>7 天</option><option value="10">10 天</option><option value="14">14 天</option></select></label></div>'+
     '<div class="row2"><label class="f"><span>每天從</span><select id="f-from"></select></label><label class="f"><span>到</span><select id="f-to"></select></label></div>'+
-    '<div class="row2"><label class="f"><span>預計人數（選填）</span><input type="number" id="f-exp" min="0" max="200" placeholder="例如 5"></label>'+
-    '<label class="f"><span>填寫截止（選填）</span><input type="datetime-local" id="f-dead"></label></div>'+
+    '<details class="more"><summary>更多設定（選填）</summary><div class="frm" style="margin-top:10px"><div class="row2"><label class="f"><span>預計人數</span><input type="number" id="f-exp" min="0" max="200" placeholder="例如 5"></label><label class="f"><span>填寫截止</span><input type="datetime-local" id="f-dead"></label></div></div></details>'+
     '<button class="btn primary" type="submit" id="f-go">建立投票</button><p class="note" id="f-msg" role="status"></p>'+
-    '<p class="note">時間以你的時區（'+TZ+'）顯示。你的主辦權限只存在這台裝置的瀏覽器，換裝置或清除資料就無法確認或刪除。</p>';
+    '<p class="note">時間以你的時區（'+TZ+'）顯示。主辦權限只存在這台裝置的瀏覽器。</p>';
   left.appendChild(card);
-  var right=el('div');var h3=el('h3','','我的投票');h3.style.marginBottom='10px';right.appendChild(h3);
+  var right=el('div'),h3=el('h3','','我的投票');h3.style.marginBottom='10px';right.appendChild(h3);
   var list=el('ul','plist');right.appendChild(list);
   wrap.appendChild(left);wrap.appendChild(right);root.appendChild(wrap);
   var fromS=$('#f-from'),toS=$('#f-to');
@@ -258,8 +358,8 @@ async function renderHome(){
   for(var h2=8;h2<=24;h2++){var o2=el('option','',pad(h2)+':00');o2.value=h2;toS.appendChild(o2)}
   fromS.value=9;toS.value=21;$('#f-start').value=iso(nextMonday());
   card.addEventListener('submit',createPoll);
-  if(!mine_ids.length){right.appendChild(el('div','empty','這台裝置上還沒有投票。建立一個，或直接開朋友傳來的連結。'));return}
-  mine_ids.forEach(function(id){
+  if(!myPolls.length){right.appendChild(el('div','empty','這台裝置上還沒有投票。建立一個，或直接開朋友傳來的連結。'));return}
+  myPolls.forEach(function(id){
     var li=el('li'),a=el('a','pitem');a.href='#p-'+id;a.appendChild(el('b','','載入中…'));a.appendChild(el('span','note',''));li.appendChild(a);list.appendChild(li);
     rpc('get_poll',{p_id:id}).then(function(d){
       if(!d){a.firstChild.textContent='已刪除的投票';return}
@@ -269,7 +369,6 @@ async function renderHome(){
     }).catch(function(){a.firstChild.textContent='無法載入'});
   });
 }
-function normPoll(p){return {id:p.id,title:p.title,start:p.start,days:p.days,from:p.from,to:p.to,tz:p.tz,expected:p.expected,deadline:p.deadline,confirmed:p.confirmed}}
 async function createPoll(e){
   e.preventDefault();
   var msg=$('#f-msg'),go=$('#f-go');
@@ -281,8 +380,7 @@ async function createPoll(e){
   go.disabled=true;msg.textContent='建立中…';
   try{
     await rpc('create_poll',{p_id:id,p_host_key:key,p_title:title,p_start:start,p_days:+$('#f-days').value,p_from:from,p_to:to,p_tz:TZ,p_expected:+$('#f-exp').value||0,p_deadline:$('#f-dead').value||''});
-    hostKeys[id]=key;lsSet('overlap.hostKeys',hostKeys);
-    mine_ids.unshift(id);lsSet('overlap.myPolls',mine_ids);
+    hostKeys[id]=key;lsSet('overlap.hostKeys',hostKeys);myPolls.unshift(id);lsSet('overlap.myPolls',myPolls);
     location.hash='p-'+id;
   }catch(err){msg.textContent='建立失敗：'+err.message;go.disabled=false}
 }
@@ -290,12 +388,11 @@ async function createPoll(e){
 /* ---------- poll view ---------- */
 function openPoll(id){
   var root=$('#view');root.innerHTML='';
-  root.appendChild(el('p','note','載入中…')).style.paddingTop='24px';
+  var loading=el('p','note','載入中…');loading.style.paddingTop='24px';root.appendChild(loading);
   var dead=false,poll=null,others=[],mine=null,dirty=false,painting=null,tool='avail',selected=null,hovered=null,cur={d:0,s:8},saveTimer=null,pollTimer=null,channel=null,built=false;
-  var cells=[],grid=null,days=0,n=0;
+  var cells=[],grid=null,gridWrap=null,days=0,n=0,tab='fill',hostData=null,mySub=null,autoTimer=null;
   var host=!!hostKeys[id];
   var toolVal={avail:1,iffy:2,clear:0};
-
   function setStatus(t,err){var e=$('#v-status');if(!e)return;e.textContent=t;e.className='status'+(err?' err':'')}
 
   async function fetchPoll(){
@@ -306,36 +403,30 @@ function openPoll(id){
       poll=normPoll(d.poll);
       others=d.responses.filter(function(r){return r.pid!==ident.pid}).map(function(r){return {pid:r.pid,name:r.name,g:parseG(poll,r.g),me:false}});
       var my=d.responses.find(function(r){return r.pid===ident.pid});
-      if(!built)build();
-      if(my&&!dirty&&!painting){mine=parseG(poll,my.g);if(!ident.name){ident.name=my.name;lsSet('overlap.ident',ident)}}
       if(mine===null)mine=parseG(poll,'');
-      if(mine_ids.indexOf(id)<0){mine_ids.unshift(id);lsSet('overlap.myPolls',mine_ids)}
-      setSync('即時同步中','live');
+      if(!built)build();
+      if(my&&!dirty&&!painting){mine=parseG(poll,my.g);if(!ident.name){ident.name=my.name;lsSet('overlap.ident',ident);$('#v-name').value=my.name}}
+      if(mine===null)mine=parseG(poll,'');
+      if(myPolls.indexOf(id)<0){myPolls.unshift(id);lsSet('overlap.myPolls',myPolls)}
+      setSync(DEMO?'示範模式：資料只存在這個分頁':'即時同步中',DEMO?'demo':'live');
       update();
     }catch(err){setSync('連線異常，稍後重試','demo')}
   }
-
   function participants(){
     var out=others.slice();
     if(mine&&mine.some(function(r){return r.some(function(x){return x>0})}))out.unshift({pid:ident.pid,name:ident.name||'你',g:mine,me:true});
     return out;
   }
   function stats(ppl,d,s){var a=[],i=[],no=[];ppl.forEach(function(p){var v=p.g[d][s];(v===1?a:v===2?i:no).push(p)});return {a:a,i:i,no:no}}
-  function refreshCell(ppl,d,s){
-    var st=stats(ppl,d,s),N=Math.max(1,ppl.length),c=cells[d][s];
-    c.style.setProperty('--p',Math.round((st.a.length+0.5*st.i.length)/N*100)+'%');
-    c.dataset.me=mine[d][s];
-  }
+  function refreshCell(ppl,d,s){var st=stats(ppl,d,s),N=Math.max(1,ppl.length),c=cells[d][s];c.style.setProperty('--p',Math.round((st.a.length+0.5*st.i.length)/N*100)+'%');c.dataset.me=mine[d][s]}
   function refreshAll(){var ppl=participants();for(var d=0;d<days;d++)for(var s=0;s<n;s++)refreshCell(ppl,d,s);return ppl}
   function windows(ppl){
     var len=+$('#v-dur').value/30,out=[];
     for(var d=0;d<days;d++)for(var s=0;s+len<=n;s++){
       var hard=0,can=0,no=[],soft=[];
-      ppl.forEach(function(p){
-        var all=true,hardAll=true;
+      ppl.forEach(function(p){var all=true,hardAll=true;
         for(var k=0;k<len;k++){var v=p.g[d][s+k];if(v===0){all=false;hardAll=false;break}if(v===2)hardAll=false}
-        if(all){can++;if(hardAll)hard++;else soft.push(p)}else no.push(p);
-      });
+        if(all){can++;if(hardAll)hard++;else soft.push(p)}else no.push(p)});
       out.push({d:d,s:s,len:len,can:can,hard:hard,no:no,soft:soft,total:ppl.length});
     }
     out.sort(function(a,b){return b.can-a.can||b.hard-a.hard||a.d-b.d||a.s-b.s});
@@ -344,63 +435,81 @@ function openPoll(id){
   function best(ppl){var seen={},res=[];windows(ppl).forEach(function(w){if(w.can>0&&!seen[w.d]){seen[w.d]=1;res.push(w)}});return res.slice(0,3)}
   var sameW=function(a,b){return a&&b&&a.d===b.d&&a.s===b.s&&a.len===b.len};
 
+  /* ----- layout ----- */
   function build(){
-    built=true;days=poll.days;n=SL(poll);
-    root.innerHTML='';
-    var wrap=el('div','proto'),main=el('div','card'),rail=el('div','rail');
-    wrap.appendChild(main);wrap.appendChild(rail);root.appendChild(wrap);
-    main.innerHTML=
-      '<div class="bar"><div><h2 id="v-title"></h2><div class="note" id="v-sub"></div></div><span class="pill" id="v-prog"></span></div>'+
-      '<label class="f" style="max-width:260px;margin-bottom:12px"><span>你的名字（讓大家知道是誰）</span><input type="text" id="v-name" maxlength="40" placeholder="例如：小明"></label>'+
-      '<div class="people" id="v-people" aria-label="已回覆的人"></div>'+
-      '<div class="tools" style="margin-top:14px"><div class="seg" role="radiogroup" aria-label="塗色工具">'+
-      '<button type="button" role="radio" aria-checked="true" data-tool="avail"><span class="sw a"></span>可以 <kbd class="note">1</kbd></button>'+
-      '<button type="button" role="radio" aria-checked="false" data-tool="iffy"><span class="sw i"></span>勉強可以 <kbd class="note">2</kbd></button>'+
-      '<button type="button" role="radio" aria-checked="false" data-tool="clear"><span class="sw"></span>清除 <kbd class="note">3</kbd></button></div>'+
-      '<select id="v-preset" aria-label="快速套用" style="width:auto"><option value="">快速套用…</option><option value="work">平日 09:00–18:00</option><option value="eve">每天 18:00 之後</option><option value="none">全部清除</option></select></div>'+
-      '<div class="status" id="v-status" role="status" aria-live="polite"></div>'+
-      '<div class="gridwrap"><div class="grid" id="v-grid" tabindex="0" role="application" aria-label="時間格。方向鍵移動，空白鍵塗色，數字鍵 1 到 3 切換工具"></div></div>'+
-      '<div class="legend"><span>他人空檔 <span class="ramp" aria-hidden="true"></span> 越深越多人</span><span><span class="sw a"></span>你：可以</span><span><span class="sw i"></span>你：勉強可以</span><span><span class="sw" style="border:3px solid var(--ink)"></span>選定時段</span></div>'+
-      '<div class="insp" id="v-insp" aria-live="polite"></div>';
-    rail.innerHTML=
-      '<div id="v-banner"></div>'+
-      '<div class="card"><h3>最佳時段（自動排名）</h3><div class="dur"><label for="v-dur">會議長度</label><select id="v-dur"><option value="30">30 分鐘</option><option value="60" selected>60 分鐘</option><option value="90">90 分鐘</option><option value="120">2 小時</option></select></div><ol class="rank" id="v-rank"></ol><div id="v-confirm" style="margin-top:12px"></div></div>'+
-      '<div class="card"><h3>分享</h3><div class="btns"><button class="btn" id="v-copy" type="button">複製投票連結</button><button class="btn danger" id="v-del" type="button" hidden>刪除投票</button></div><p class="note" id="v-copymsg" style="margin-top:8px">任何人打開連結就能填，不需要註冊。</p><input type="text" id="v-fb" readonly hidden aria-label="手動複製連結" style="margin-top:6px"></div>';
-    grid=$('#v-grid');
-    grid.style.gridTemplateColumns='40px repeat('+days+',minmax(0,1fr))';
-    grid.style.minWidth=Math.max(300,40+days*40)+'px';
+    built=true;days=poll.days;n=SL(poll);root.innerHTML='';
+    root.innerHTML=
+      '<div class="phead"><div><h2 id="v-title"></h2><div class="note" id="v-sub"></div></div><span class="pill" id="v-prog"></span></div>'+
+      '<div class="tabs" role="tablist" aria-label="投票分頁">'+
+        '<button type="button" role="tab" data-tab="fill">填寫</button>'+
+        '<button type="button" role="tab" data-tab="results">結果</button>'+
+        '<button type="button" role="tab" data-tab="notify">通知與信箱</button>'+
+        '<button type="button" role="tab" data-tab="flow">工作流'+(host?'':' <span class="pill">主辦人</span>')+'</button>'+
+      '</div>'+
+      '<section class="panel" id="p-fill" role="tabpanel"><div class="card narrow">'+
+        '<div class="fillhead"><label class="f"><span>你的名字</span><input type="text" id="v-name" maxlength="40" placeholder="例如：小明" autocomplete="name"></label>'+
+        '<div class="seg" role="radiogroup" aria-label="塗色工具"><button type="button" role="radio" aria-checked="true" data-tool="avail"><span class="sw a"></span>可以 <kbd class="note">1</kbd></button><button type="button" role="radio" aria-checked="false" data-tool="iffy"><span class="sw i"></span>勉強 <kbd class="note">2</kbd></button><button type="button" role="radio" aria-checked="false" data-tool="clear"><span class="sw"></span>清除 <kbd class="note">3</kbd></button></div>'+
+        '<select id="v-preset" aria-label="快速套用"><option value="">快速套用…</option><option value="work">平日 09:00–18:00</option><option value="eve">每天 18:00 之後</option><option value="none">全部清除</option></select></div>'+
+        '<div class="status" id="v-status" role="status" aria-live="polite"></div>'+
+        '<div id="slot-fill"></div>'+
+        '<div class="fillfoot"><span class="note">橘色是你選的時間，拖曳塗色，會自動儲存。</span><button type="button" class="btn primary" id="to-results">看大家的結果 →</button></div>'+
+      '</div></section>'+
+      '<section class="panel" id="p-results" role="tabpanel" hidden><div class="proto">'+
+        '<div class="card"><div class="people" id="v-people" aria-label="已回覆的人"></div><div id="slot-res" style="margin-top:12px"></div>'+
+        '<div class="legend"><span>他人空檔 <span class="ramp" aria-hidden="true"></span> 越深越多人</span><span><span class="sw a"></span>你：可以</span><span><span class="sw i"></span>你：勉強</span><span><span class="sw" style="border:3px solid var(--ink)"></span>選定時段</span></div>'+
+        '<div class="insp" id="v-insp" aria-live="polite"></div></div>'+
+        '<div class="rail"><div id="v-banner"></div>'+
+        '<div class="card"><h3>最佳時段（自動排名）</h3><div class="dur"><label for="v-dur">會議長度</label><select id="v-dur"><option value="30">30 分鐘</option><option value="60" selected>60 分鐘</option><option value="90">90 分鐘</option><option value="120">2 小時</option></select></div><ol class="rank" id="v-rank"></ol><div id="v-confirm" style="margin-top:12px"></div></div>'+
+        '<div class="card"><h3>分享</h3><div class="btns"><button class="btn" id="v-copy" type="button">複製投票連結</button><button class="btn danger" id="v-del" type="button" hidden>刪除投票</button></div><p class="note" id="v-copymsg" style="margin-top:8px">任何人打開連結就能填，不需要註冊。</p><input type="text" id="v-fb" readonly hidden aria-label="手動複製連結" style="margin-top:6px"></div>'+
+        '</div></div></section>'+
+      '<section class="panel" id="p-notify" role="tabpanel" hidden></section>'+
+      '<section class="panel" id="p-flow" role="tabpanel" hidden></section>';
+    gridWrap=el('div','gridwrap');grid=el('div','grid');grid.id='v-grid';grid.tabIndex=0;grid.setAttribute('role','application');
+    grid.setAttribute('aria-label','時間格。方向鍵移動，空白鍵塗色，數字鍵 1 到 3 切換工具');
+    grid.style.gridTemplateColumns='40px repeat('+days+',minmax(0,1fr))';grid.style.minWidth=Math.max(300,40+days*40)+'px';
     var h='<div class="corner"></div>';
     for(var d=0;d<days;d++){var l=dayLabel(poll,d);h+='<div class="dh"><b>'+l.wd+'</b><span>'+l.md+'</span></div>'}
     for(var s=0;s<n;s++){h+='<div class="tl">'+(s%2?'':tmin(poll,s))+'</div>';for(var d2=0;d2<days;d2++)h+='<div class="cell" data-d="'+d2+'" data-s="'+s+'"></div>'}
-    grid.innerHTML=h;
+    grid.innerHTML=h;gridWrap.appendChild(grid);
     for(var i=0;i<days;i++)cells.push([]);
     grid.querySelectorAll('.cell').forEach(function(c){cells[+c.dataset.d][+c.dataset.s]=c});
     cur.s=Math.min(8,n-1);
     $('#v-name').value=ident.name||'';
-    wire();
+    $('#v-del').hidden=!host;$('#v-del').textContent='刪除投票';
+    buildNotify();buildFlow();wire();
     setStatus('拖曳塗色即可，變更會自動儲存並同步給大家。');
-    $('#v-del').hidden=!host;
-    clearHover();
+    showTab('fill');
+  }
+  function showTab(t){
+    tab=t;
+    document.querySelectorAll('.tabs [role=tab]').forEach(function(b){b.setAttribute('aria-selected',String(b.dataset.tab===t))});
+    ['fill','results','notify','flow'].forEach(function(k){$('#p-'+k).hidden=k!==t});
+    if(t==='fill'){$('#slot-fill').appendChild(gridWrap);grid.className='grid fillmode'}
+    if(t==='results'){$('#slot-res').appendChild(gridWrap);grid.className='grid resmode'}
+    if(t==='notify'){refreshSub();if(host)refreshHost()}
+    if(t==='flow'){if(host)refreshHost();renderFlow()}
+    if(poll)update();
   }
 
+  /* ----- results rendering ----- */
   function renderHeader(ppl){
     $('#v-title').textContent=poll.title;
     var l0=dayLabel(poll,0),l1=dayLabel(poll,days-1);
     var sub=l0.md+'（'+l0.wd+'）– '+l1.md+'（'+l1.wd+'）· 時區 '+(poll.tz||TZ);
     if(poll.deadline){var dd=new Date(poll.deadline);sub+=' · 截止 '+(dd.getMonth()+1)+'/'+dd.getDate()+' '+pad(dd.getHours())+':'+pad(dd.getMinutes())+(dd-Date.now()<0?'（已截止）':'')}
+    if(poll.confirmed)sub+=' · 已確認：'+winLabel(poll,poll.confirmed);
     $('#v-sub').textContent=sub;
     $('#v-prog').textContent='已回覆 '+ppl.length+(poll.expected?' / '+poll.expected:'')+' 人';
     var box=$('#v-people');box.innerHTML='';
-    if(!ppl.length)box.appendChild(el('span','note','還沒有人填寫，你是第一位。'));
+    if(!ppl.length)box.appendChild(el('span','note','還沒有人填寫。'));
     ppl.forEach(function(p){var w=el('span','person'+(p.me?' me':''));w.appendChild(el('span','av',p.name.slice(0,1)));w.appendChild(el('span','',p.name+(p.me?'（你）':'')));box.appendChild(w)});
   }
   function renderRank(ppl){
     var ol=$('#v-rank');ol.innerHTML='';
     var list=best(ppl);
-    if(!list.length){ol.appendChild(el('li','note','目前沒有任何時段能讓人出席。先塗一些時間吧。'));return list}
+    if(!list.length){ol.appendChild(el('li','note','目前沒有任何時段能讓人出席。'));return list}
     list.forEach(function(w,i){
-      var li=el('li'),b=el('button','rk');b.type='button';
-      b.setAttribute('aria-pressed',String(sameW(w,selected)));
+      var li=el('li'),b=el('button','rk');b.type='button';b.setAttribute('aria-pressed',String(sameW(w,selected)));
       var t=el('div','t');t.appendChild(el('b','',winLabel(poll,w)));if(i===0)t.appendChild(el('span','badge','推薦'));b.appendChild(t);
       var m=el('div','meter'),f=el('i');f.style.width=Math.round(w.can/Math.max(1,w.total)*100)+'%';m.appendChild(f);b.appendChild(m);
       var sub=w.can+' / '+w.total+' 人可出席';
@@ -414,12 +523,12 @@ function openPoll(id){
   }
   function markSel(){
     grid.querySelectorAll('.sel').forEach(function(c){c.classList.remove('sel','top','bot')});
+    if(tab!=='results')return;
     var w=poll.confirmed||selected;if(!w)return;
     for(var k=0;k<w.len;k++){var c=cells[w.d]&&cells[w.d][w.s+k];if(!c)continue;c.classList.add('sel');if(k===0)c.classList.add('top');if(k===w.len-1)c.classList.add('bot')}
   }
   function inviteText(ppl){
-    var c=poll.confirmed;
-    var going=ppl.filter(function(p){for(var k=0;k<c.len;k++){if(p.g[c.d][c.s+k]===0)return false}return true});
+    var c=poll.confirmed,going=ppl.filter(function(p){for(var k=0;k<c.len;k++){if(p.g[c.d][c.s+k]===0)return false}return true});
     return '「'+poll.title+'」已確認：'+winLabel(poll,c)+'（'+(poll.tz||TZ)+'）\n可出席：'+(going.map(function(p){return p.name}).join('、')||'尚無資料');
   }
   function icsText(){
@@ -427,8 +536,7 @@ function openPoll(id){
     var f=function(m){return ''+dt.getFullYear()+pad(dt.getMonth()+1)+pad(dt.getDate())+'T'+pad(Math.floor(m/60))+pad(m%60)+'00'};
     var m0=poll.from*60+c.s*30,m1=m0+c.len*30,now=new Date();
     var stamp=''+now.getUTCFullYear()+pad(now.getUTCMonth()+1)+pad(now.getUTCDate())+'T'+pad(now.getUTCHours())+pad(now.getUTCMinutes())+'00Z';
-    return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Overlap//Poll//ZH','BEGIN:VEVENT','UID:'+id+'@overlap','DTSTAMP:'+stamp,
-      'DTSTART;TZID='+poll.tz+':'+f(m0),'DTEND;TZID='+poll.tz+':'+f(m1),'SUMMARY:'+poll.title.replace(/[\r\n,;]/g,' '),'END:VEVENT','END:VCALENDAR'].join('\r\n');
+    return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Overlap//Poll//ZH','BEGIN:VEVENT','UID:'+id+'@overlap','DTSTAMP:'+stamp,'DTSTART;TZID='+poll.tz+':'+f(m0),'DTEND;TZID='+poll.tz+':'+f(m1),'SUMMARY:'+poll.title.replace(/[\r\n,;]/g,' '),'END:VEVENT','END:VCALENDAR'].join('\r\n');
   }
   function downloadIcs(){
     var blob=new Blob([icsText()],{type:'text/calendar'}),a=document.createElement('a');
@@ -441,10 +549,11 @@ function openPoll(id){
       var b=el('div','banner ok');b.appendChild(el('span','note','已確認'));b.appendChild(el('b','',winLabel(poll,poll.confirmed)));b.appendChild(el('span','note','時區 '+poll.tz));
       var row=el('div','btns');
       var x=el('button','btn primary','下載行事曆檔 (.ics)');x.type='button';x.addEventListener('click',downloadIcs);row.appendChild(x);
-      var cp=el('button','btn','複製邀請文字');cp.type='button';
-      cp.addEventListener('click',function(){copyText(inviteText(ppl),function(){setStatus('已複製邀請文字，可貼到聊天室。')},function(){setStatus('無法自動複製，請手動選取文字。',true)})});row.appendChild(cp);
+      var cp=el('button','btn','複製邀請文字');cp.type='button';cp.addEventListener('click',function(){copyText(inviteText(ppl),function(){setStatus('已複製邀請文字。')},function(){setStatus('無法自動複製，請手動選取文字。',true)})});row.appendChild(cp);
       if(host){var u=el('button','btn','取消確認');u.type='button';u.addEventListener('click',function(){hostAct('unconfirm_poll',{p_id:id,p_host_key:hostKeys[id]})});row.appendChild(u)}
-      b.appendChild(row);box.appendChild(b);
+      b.appendChild(row);
+      if(poll.automation.confirmed_mail&&poll.automation.confirmed_mail.on)b.appendChild(el('span','note','工作流已開啟：確認信與行事曆檔會寄給受邀者與已綁定信箱的人。'));
+      box.appendChild(b);
     } else if(poll.expected&&ppl.length>=poll.expected&&list&&list[0]){
       var b2=el('div','banner');b2.appendChild(el('span','note','全員已回覆（'+ppl.length+' / '+poll.expected+'）'));
       b2.appendChild(el('b','','建議：'+winLabel(poll,list[0])));
@@ -460,9 +569,11 @@ function openPoll(id){
     var b=el('button','btn primary','確認「'+winLabel(poll,selected)+'」');b.type='button';b.style.width='100%';
     b.addEventListener('click',function(){hostAct('confirm_poll',{p_id:id,p_host_key:hostKeys[id],p_d:selected.d,p_s:selected.s,p_len:selected.len})});
     box.appendChild(b);
+    var a=poll.automation;
+    box.appendChild(el('p','note',a.confirmed_mail&&a.confirmed_mail.on?'確認後會自動寄確認信（含行事曆檔）給受邀者與已綁定信箱的人。':'確認信自動寄送已關閉，可到「工作流」分頁開啟。'));
   }
   async function hostAct(fn,args){
-    try{await rpc(fn,args);ping();await fetchPoll();setStatus('已更新。')}
+    try{await rpc(fn,args);ping();await fetchPoll();if(host)refreshHost();setStatus('已更新。')}
     catch(err){setStatus('操作失敗：'+err.message,true)}
   }
   function update(){
@@ -470,13 +581,15 @@ function openPoll(id){
     var ppl=refreshAll();
     if(selected){var still=windows(ppl).find(function(w){return sameW(w,selected)});selected=still&&still.can>0?still:null}
     renderHeader(ppl);var list=renderRank(ppl);renderBanner(ppl,list);renderConfirm();markSel();
-    if(!hovered)clearHover();
+    if(tab==='flow')renderFlow();
+    if(!hovered&&tab==='results')clearHover();
   }
   function clearHover(){
     if(hovered){hovered.classList.remove('hov');hovered=null}
     var b=$('#v-insp');b.innerHTML='';b.appendChild(el('p','note','移到或點選任一格，查看那個時段誰有空。'));
   }
   function inspect(d,s){
+    if(tab!=='results')return;
     if(hovered)hovered.classList.remove('hov');
     hovered=cells[d][s];hovered.classList.add('hov');
     var st=stats(participants(),d,s),b=$('#v-insp');b.innerHTML='';
@@ -485,6 +598,169 @@ function openPoll(id){
     [['可以',st.a],['勉強',st.i],['不行',st.no]].forEach(function(r){dlx.appendChild(el('dt','',r[0]+'（'+r[1].length+'）'));dlx.appendChild(el('dd','',r[1].length?r[1].map(function(p){return p.name}).join('、'):'無'))});
     b.appendChild(dlx);
   }
+
+  /* ----- notify tab ----- */
+  function buildNotify(){
+    var p=$('#p-notify');p.innerHTML='';
+    var wrap=el('div','cols2');p.appendChild(wrap);
+    var c1=el('div','card');
+    c1.innerHTML='<h3>我的提醒信箱</h3><p class="note" style="margin-bottom:10px">綁定後，時間確認與會前提醒會寄到你的信箱。只寄與這個投票有關的信，每封都有退訂連結。</p>'+
+      '<div class="frm"><label class="f"><span>Email</span><input type="text" id="n-email" inputmode="email" autocomplete="email" placeholder="you@example.com"></label>'+
+      '<div class="checks"><label><input type="checkbox" id="n-p-confirmed" checked> 時間確認時通知我</label><label><input type="checkbox" id="n-p-remind" checked> 會前提醒（前 1 天、前 15 分鐘）</label><label><input type="checkbox" id="n-p-changes"> 有人更新或改期時通知我</label></div>'+
+      '<div class="btns"><button class="btn primary" type="button" id="n-bind">綁定信箱</button><button class="btn" type="button" id="n-unbind" hidden>解除綁定</button></div>'+
+      '<div id="n-state" class="substate" role="status" aria-live="polite"></div></div>';
+    wrap.appendChild(c1);
+    if(host){
+      var c2=el('div','card');
+      c2.innerHTML='<h3>主辦人信箱</h3><p class="note" style="margin-bottom:10px">回覆到齊或截止時，系統會把「最佳時段提案」寄到這裡。</p><div class="frm"><label class="f"><span>你的 Email</span><input type="text" id="n-host-email" inputmode="email" placeholder="host@example.com"></label><div class="btns"><button class="btn" type="button" id="n-host-save">儲存</button></div><div class="note" id="n-host-msg" role="status"></div></div>';
+      wrap.appendChild(c2);
+      var c3=el('div','card wide');
+      c3.innerHTML='<h3>邀請與追蹤</h3><p class="note" style="margin-bottom:10px">貼上要邀請的人，每行一位，可以寫「名字 &lt;email&gt;」或只寫 email。系統會寄出邀請信，並追蹤誰還沒填。</p>'+
+        '<div class="frm"><textarea id="n-inv" rows="4" placeholder="小明 <ming@example.com>&#10;amy@example.com"></textarea><div class="btns"><button class="btn primary" type="button" id="n-invite">寄出邀請</button><button class="btn" type="button" id="n-now">立即催促未填的人</button></div><div class="note" id="n-inv-msg" role="status"></div></div>'+
+        '<div class="tblwrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>名字</th><th>Email</th><th>狀態</th><th>催促</th><th>最近寄送</th></tr></thead><tbody id="n-table"></tbody></table></div>';
+      wrap.appendChild(c3);
+    } else {
+      var c4=el('div','card');c4.innerHTML='<h3>主辦人專用</h3><p class="note">邀請名單、追蹤與寄信紀錄只有主辦人看得到。</p>';wrap.appendChild(c4);
+    }
+    $('#n-bind').addEventListener('click',bindEmail);
+    $('#n-unbind').addEventListener('click',unbindEmail);
+    if(host){
+      $('#n-host-save').addEventListener('click',saveHostEmail);
+      $('#n-invite').addEventListener('click',sendInvites);
+      $('#n-now').addEventListener('click',nudgeNow);
+    }
+  }
+  async function refreshSub(){
+    try{mySub=await rpc('my_subscription',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret})}catch(_){mySub=null}
+    var st=$('#n-state');if(!st)return;st.innerHTML='';
+    $('#n-unbind').hidden=!mySub;
+    if(!mySub)return;
+    $('#n-p-confirmed').checked=mySub.prefs.confirmed!==false;$('#n-p-remind').checked=mySub.prefs.remind!==false;$('#n-p-changes').checked=!!mySub.prefs.changes;
+    if(mySub.verified){st.appendChild(el('span','ok','✓ 已綁定 '+mySub.email))}
+    else{
+      st.appendChild(el('span','warn','已寄出驗證信到 '+mySub.email+'，請點信中的連結完成綁定。'));
+      if(DEMO){var b=el('button','btn sm','模擬：我點了驗證連結');b.type='button';b.style.marginLeft='8px';b.addEventListener('click',async function(){try{await rpc('verify_subscription',{p_token:'demo-'+ident.pid});refreshSub()}catch(e){}});st.appendChild(b)}
+    }
+  }
+  async function bindEmail(){
+    var email=$('#n-email').value.trim(),st=$('#n-state');
+    if(!validEmail(email)){st.textContent='請輸入正確的 Email。';return}
+    var prefs={confirmed:$('#n-p-confirmed').checked,remind:$('#n-p-remind').checked,changes:$('#n-p-changes').checked};
+    $('#n-bind').disabled=true;
+    try{await rpc('subscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_email:email,p_prefs:prefs});$('#n-email').value='';await refreshSub();if(host)refreshHost()}
+    catch(err){st.textContent='綁定失敗：'+err.message}
+    $('#n-bind').disabled=false;
+  }
+  async function unbindEmail(){try{await rpc('unsubscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret});mySub=null;refreshSub()}catch(err){$('#n-state').textContent='解除失敗：'+err.message}}
+  async function refreshHost(){
+    if(!host)return;
+    try{hostData=await rpc('host_view',{p_id:id,p_host_key:hostKeys[id]})}catch(_){return}
+    var he=$('#n-host-email');if(he&&document.activeElement!==he&&!he.dataset.touched)he.value=hostData.host_email||'';
+    var tb=$('#n-table');
+    if(tb){
+      tb.innerHTML='';
+      if(!hostData.invites.length){var tr=el('tr'),td=el('td','',  '還沒有邀請任何人。');td.colSpan=5;td.style.color='var(--muted)';tr.appendChild(td);tb.appendChild(tr)}
+      hostData.invites.forEach(function(i){
+        var tr=el('tr');tr.appendChild(el('td','',i.name||'—'));tr.appendChild(el('td','',i.email));
+        var s=el('td');s.appendChild(el('span','chip '+(i.status==='responded'?'good':'wait'),i.status==='responded'?'已填寫':'未填'));tr.appendChild(s);
+        tr.appendChild(el('td','num',String(i.nudges)));tr.appendChild(el('td','',i.last_sent?fmtAt(new Date(i.last_sent).getTime()):'—'));tb.appendChild(tr);
+      });
+    }
+    if(tab==='flow')renderFlow();
+  }
+  async function saveHostEmail(){
+    var v=$('#n-host-email').value.trim(),m=$('#n-host-msg');
+    if(v&&!validEmail(v)){m.textContent='Email 格式不正確。';return}
+    try{await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:poll.automation,p_host_email:v});m.textContent=v?'已儲存。':'已清除。';$('#n-host-email').dataset.touched=''}
+    catch(err){m.textContent='儲存失敗：'+err.message}
+  }
+  async function sendInvites(){
+    var lines=$('#n-inv').value.split(/\n/).map(function(l){return l.trim()}).filter(Boolean),m=$('#n-inv-msg'),list=[],bad=[];
+    lines.forEach(function(l){var mm=l.match(/^(.*?)\s*<([^>]+)>$/),name=mm?mm[1].trim():'',email=(mm?mm[2]:l).trim();validEmail(email)?list.push({email:email,name:name}):bad.push(l)});
+    if(!list.length){m.textContent=bad.length?'沒有可用的 Email：'+bad.join('、'):'請先貼上名單。';return}
+    $('#n-invite').disabled=true;m.textContent='寄送中…';
+    try{var c=await rpc('add_invites',{p_id:id,p_host_key:hostKeys[id],p_invites:list});
+      m.textContent=(DEMO?'已加入 '+c+' 位並記錄邀請信（示範模式不會真的寄出）。':'已加入 '+c+' 位，邀請信會在幾分鐘內寄出。')+(bad.length?' 略過格式不正確的：'+bad.join('、'):'');
+      $('#n-inv').value='';refreshHost()}
+    catch(err){m.textContent='失敗：'+err.message}
+    $('#n-invite').disabled=false;
+  }
+  async function nudgeNow(){
+    var m=$('#n-inv-msg');
+    try{var c=await rpc('nudge_now',{p_id:id,p_host_key:hostKeys[id]});m.textContent=c?'已排入 '+c+' 封催促信'+(DEMO?'（示範模式不會真的寄出）。':'，幾分鐘內寄出。'):'沒有需要催促的人，或距離上次寄送不到 1 小時。';refreshHost()}
+    catch(err){m.textContent='失敗：'+err.message}
+  }
+
+  /* ----- flow tab ----- */
+  function buildFlow(){
+    var p=$('#p-flow');p.innerHTML='';
+    var wrap=el('div','cols2');p.appendChild(wrap);
+    var c1=el('div','card');c1.id='f-card';wrap.appendChild(c1);
+    var c2=el('div','card');c2.id='f-side';wrap.appendChild(c2);
+  }
+  function renderFlow(){renderFlowCard();renderFlowSide()}
+  function renderFlowCard(){
+    var c=$('#f-card');if(!c||!poll)return;
+    var a=poll.automation||DEFAULT_AUTO,sig=JSON.stringify(a)+host;
+    if(c.dataset.sig===sig)return;
+    if(c.contains(document.activeElement)&&c.dataset.sig)return;
+    c.dataset.sig=sig;
+    c.innerHTML='<h3>自動化設定</h3>'+(host?'':'<p class="note" style="margin-bottom:8px">目前設定如下，只有主辦人可以修改。</p>');
+    var dis=host?'':' disabled';
+    function row(key,title,desc,extra){
+      return '<div class="opt"><label class="optmain"><input type="checkbox" data-k="'+key+'"'+(a[key]&&a[key].on?' checked':'')+dis+'><span><b>'+title+'</b><small>'+desc+'</small></span></label>'+(extra||'')+'</div>';
+    }
+    c.insertAdjacentHTML('beforeend',
+      row('nudge','自動催促未填的人','對邀請名單中還沒填的人，定時寄提醒信。','<div class="params">每 <input type="number" min="1" max="168" data-p="nudge.after_h" value="'+a.nudge.after_h+'"'+dis+'> 小時，最多 <input type="number" min="1" max="10" data-p="nudge.max" value="'+a.nudge.max+'"'+dis+'> 次</div>')+
+      row('propose','回覆到齊就提案給主辦人','人數達預計人數（或截止）時，寄出最佳時段給主辦人。需要在「通知」分頁設定主辦人信箱。')+
+      row('autoconfirm','到齊後自動確認','不用等主辦人，最佳時段的出席率夠高就直接確認。','<div class="params">出席率至少 <input type="number" min="50" max="100" data-p="autoconfirm.min_pct" value="'+a.autoconfirm.min_pct+'"'+dis+'> %</div>')+
+      row('confirmed_mail','確認後寄確認信（含行事曆檔）','寄給受邀者與已綁定信箱的人。')+
+      row('remind','會前提醒','前 1 天與前 15 分鐘各寄一次。')+
+      row('followup','會後跟進','會議結束 2 小時後，詢問是否排下一次。')+
+      '<div class="opt soon"><span><b>行事曆衝突偵測與自動重排</b><small>即將推出：需要串接 Google／Outlook 行事曆。</small></span></div>'+
+      '<div class="opt soon"><span><b>LINE、Slack 通知</b><small>即將推出。</small></span></div>'+
+      (host?'<div class="note" id="f-msg" role="status" style="margin-top:8px"></div>':''));
+    if(host){c.querySelectorAll('input[data-k],input[data-p]').forEach(function(i){i.addEventListener('change',onFlowChange)})}
+  }
+  function renderFlowSide(){
+    var side=$('#f-side');if(!side||!poll)return;
+    var a=poll.automation||DEFAULT_AUTO;
+    side.innerHTML='<h3>流程預覽</h3>';
+    var rs=poll.expected?'預計 '+poll.expected+' 人':'未設定預計人數';
+    var ol=el('ol','tl2');
+    function li(t){ol.appendChild(el('li','',t))}
+    li('建立投票，貼上名單後寄出邀請信。');
+    if(a.nudge.on)li('每 '+a.nudge.after_h+' 小時提醒未填的人，最多 '+a.nudge.max+' 次。');
+    if(a.autoconfirm.on)li('回覆到齊（'+rs+'）或截止時，最佳時段出席率達 '+a.autoconfirm.min_pct+'% 就自動確認。');
+    else if(a.propose.on)li('回覆到齊（'+rs+'）或截止時，把最佳時段提案寄給主辦人。');
+    li(poll.confirmed?'已確認：'+winLabel(poll,poll.confirmed)+'。':'主辦人確認時間。');
+    if(a.confirmed_mail.on)li('寄出確認信與行事曆檔。');
+    if(a.remind.on)li('會前 1 天、15 分鐘提醒。');
+    if(a.followup.on)li('會後 2 小時寄跟進信。');
+    side.appendChild(ol);
+    var h4=el('h3','','最近執行紀錄');h4.style.margin='16px 0 8px';side.appendChild(h4);
+    if(!host){side.appendChild(el('p','note','寄信紀錄只有主辦人看得到。'));return}
+    var lg=el('ul','logl'),log=hostData&&hostData.log||[];
+    if(!log.length)lg.appendChild(el('li','note','還沒有寄出任何信。'));
+    log.slice(0,12).forEach(function(x){var l=el('li');l.appendChild(el('span','chip '+(x.status==='sent'?'good':x.status==='failed'?'bad':'wait'),x.status==='sent'?'已寄':x.status==='failed'?'失敗':'排隊'));l.appendChild(el('span','',(KIND[x.kind]||x.kind)+' → '+x.to));l.appendChild(el('span','note',fmtAt(new Date(x.at).getTime())));lg.appendChild(l)});
+    side.appendChild(lg);
+    if(DEMO)side.appendChild(el('p','note','示範模式只記錄「會寄出」的信，不會真的寄信。'));
+  }
+  function onFlowChange(){
+    var a=JSON.parse(JSON.stringify(poll.automation));
+    document.querySelectorAll('#f-card input[data-k]').forEach(function(i){a[i.dataset.k].on=i.checked});
+    document.querySelectorAll('#f-card input[data-p]').forEach(function(i){var k=i.dataset.p.split('.');a[k[0]][k[1]]=Math.max(+i.min,Math.min(+i.max,+i.value||+i.min))});
+    poll.automation=a;
+    clearTimeout(autoTimer);
+    var m=$('#f-msg');if(m)m.textContent='儲存中…';
+    autoTimer=setTimeout(async function(){
+      try{await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:a,p_host_email:null});var mm=$('#f-msg');if(mm)mm.textContent='已儲存。';ping();update()}
+      catch(err){var m2=$('#f-msg');if(m2)m2.textContent='儲存失敗：'+err.message}
+    },500);
+    $('#f-card').dataset.sig=JSON.stringify(a)+host;renderFlowSide();
+  }
+
+  /* ----- painting & wiring ----- */
   function apply(d,s,v){if(mine[d][s]===v)return;mine[d][s]=v;dirty=true;refreshCell(participants(),d,s)}
   function cellAt(e){var x=document.elementFromPoint(e.clientX,e.clientY);var c=x&&x.closest?x.closest('.cell'):null;return c&&grid.contains(c)?c:null}
   function changed(){update();setStatus('儲存中…');clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}
@@ -492,28 +768,32 @@ function openPoll(id){
   async function save(){
     if(!dirty||dead)return;
     var name=(ident.name||'').trim();
-    if(!name){setStatus('請先在上方輸入你的名字，才能儲存。',true);return}
+    if(!name){setStatus('請先在上方輸入你的名字，才能儲存。',true);$('#v-name').focus();return}
     var snap=encG(mine);
     try{
-      await rpc('upsert_response',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_name:name,p_g:snap});
+      await rpc('upsert_response',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_name:name,p_g:snap,p_invite:invTokens[id]||null});
       if(encG(mine)===snap)dirty=false;
-      setStatus('已儲存，其他人會即時看到。');ping();
+      setStatus('已儲存，其他人會即時看到。');ping();if(host&&tab!=='fill')refreshHost();
     }catch(err){setStatus('儲存失敗：'+err.message,true);clearTimeout(saveTimer);saveTimer=setTimeout(save,5000)}
   }
   function setTool(t){tool=t;document.querySelectorAll('[data-tool]').forEach(function(b){b.setAttribute('aria-checked',String(b.dataset.tool===t))})}
   function showCur(){var o=grid.querySelector('.cur');if(o)o.classList.remove('cur');cells[cur.d][cur.s].classList.add('cur')}
   function wire(){
+    document.querySelectorAll('.tabs [role=tab]').forEach(function(b){b.addEventListener('click',function(){showTab(b.dataset.tab)})});
+    $('#to-results').addEventListener('click',function(){showTab('results')});
     grid.addEventListener('pointerdown',function(e){
-      var c=cellAt(e);if(!c)return;e.preventDefault();
-      var d=+c.dataset.d,s=+c.dataset.s,target=toolVal[tool];
-      inspect(d,s);painting={v:mine[d][s]===target?0:target};
+      var c=cellAt(e);if(!c)return;
+      var d=+c.dataset.d,s=+c.dataset.s;
+      if(tab!=='fill'){inspect(d,s);return}
+      e.preventDefault();
+      var target=toolVal[tool];painting={v:mine[d][s]===target?0:target};
       try{grid.setPointerCapture(e.pointerId)}catch(_){}
       apply(d,s,painting.v);
     });
-    grid.addEventListener('pointermove',function(e){var c=cellAt(e);if(!c)return;var d=+c.dataset.d,s=+c.dataset.s;inspect(d,s);if(painting)apply(d,s,painting.v)});
+    grid.addEventListener('pointermove',function(e){var c=cellAt(e);if(!c)return;var d=+c.dataset.d,s=+c.dataset.s;if(tab==='results')inspect(d,s);if(painting)apply(d,s,painting.v)});
     function endPaint(){if(!painting)return;painting=null;changed()}
     grid.addEventListener('pointerup',endPaint);grid.addEventListener('pointercancel',endPaint);
-    grid.addEventListener('pointerleave',function(){if(!painting)clearHover()});
+    grid.addEventListener('pointerleave',function(){if(!painting&&tab==='results')clearHover()});
     grid.addEventListener('focus',showCur);
     grid.addEventListener('blur',function(){var o=grid.querySelector('.cur');if(o)o.classList.remove('cur')});
     grid.addEventListener('keydown',function(e){
@@ -523,7 +803,7 @@ function openPoll(id){
       if(k==='ArrowRight')cur.d=Math.min(days-1,cur.d+1);else if(k==='ArrowLeft')cur.d=Math.max(0,cur.d-1);
       else if(k==='ArrowDown')cur.s=Math.min(n-1,cur.s+1);else if(k==='ArrowUp')cur.s=Math.max(0,cur.s-1);else moved=false;
       if(moved){e.preventDefault();showCur();inspect(cur.d,cur.s);return}
-      if(k===' '||k==='Enter'){e.preventDefault();var t=toolVal[tool];apply(cur.d,cur.s,mine[cur.d][cur.s]===t?0:t);changed();inspect(cur.d,cur.s)}
+      if((k===' '||k==='Enter')&&tab==='fill'){e.preventDefault();var t=toolVal[tool];apply(cur.d,cur.s,mine[cur.d][cur.s]===t?0:t);changed()}
     });
     document.querySelectorAll('[data-tool]').forEach(function(b){b.addEventListener('click',function(){setTool(b.dataset.tool)})});
     $('#v-preset').addEventListener('change',function(e){
@@ -543,23 +823,23 @@ function openPoll(id){
       var url=location.href.split('#')[0]+'#p-'+id;
       copyText(url,function(){$('#v-copymsg').textContent='已複製連結，傳給大家就能填。'},function(){var f=$('#v-fb');f.hidden=false;f.value=url;f.focus();f.select();$('#v-copymsg').textContent='無法自動複製，請手動複製下方連結。'});
     });
-    var armed=false,delBtn=$('#v-del');delBtn.textContent='刪除投票';
+    var armed=false,delBtn=$('#v-del');
     delBtn.addEventListener('click',async function(){
       if(!armed){armed=true;delBtn.textContent='再按一次確認刪除';setTimeout(function(){armed=false;delBtn.textContent='刪除投票'},4000);return}
-      try{await rpc('delete_poll',{p_id:id,p_host_key:hostKeys[id]});ping();mine_ids=mine_ids.filter(function(x){return x!==id});lsSet('overlap.myPolls',mine_ids);location.hash='home'}
+      try{await rpc('delete_poll',{p_id:id,p_host_key:hostKeys[id]});ping();myPolls=myPolls.filter(function(x){return x!==id});lsSet('overlap.myPolls',myPolls);location.hash='home'}
       catch(err){setStatus('刪除失敗：'+err.message,true)}
     });
+    var he=$('#n-host-email');if(he)he.addEventListener('input',function(){he.dataset.touched='1'});
   }
 
-  /* realtime: broadcast "something changed" -> refetch; plus a slow poll as a safety net */
   channel=sb.channel('poll-'+id,{config:{broadcast:{self:false}}});
   channel.on('broadcast',{event:'changed'},function(){if(!painting)fetchPoll()}).subscribe();
   pollTimer=setInterval(function(){if(!painting&&!dirty&&!document.hidden)fetchPoll()},20000);
   fetchPoll();
-  return {destroy:function(){dead=true;clearInterval(pollTimer);clearTimeout(saveTimer);if(channel)sb.removeChannel(channel)}};
+  return {destroy:function(){dead=true;clearInterval(pollTimer);clearTimeout(saveTimer);clearTimeout(autoTimer);if(channel)sb.removeChannel(channel)}};
 }
 
-setSync(sb?'連線中…':'尚未設定',sb?'':'demo');
+setSync('連線中…','');
 route();
 })();
 

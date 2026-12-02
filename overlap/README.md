@@ -13,14 +13,39 @@
 
 ## 部署
 
-1. 建立 Supabase 專案，在 SQL Editor 執行 `supabase/schema.sql`。
+1. 建立 Supabase 專案，在 SQL Editor 依序執行 `supabase/schema.sql`、`supabase/notifications.sql`。
 2. 把 Project URL 與 anon（publishable）key 填進 `config.js`。anon key 是公開金鑰，可以進版控。
 3. 在 Vercel 匯入此 repo，**Root Directory 設為 `overlap`**，Framework 選 Other，不需要 build 指令。
 4. 打開部署網址，建立一個投票測試。
+
+## 通知與工作流（寄信）
+
+介面分四個分頁：**填寫**（像 when2meet 的極簡頁）、**結果**（熱度圖與最佳時段）、**通知與信箱**（綁定信箱、邀請與追蹤）、**工作流**（自動化開關與寄信紀錄）。沒有設定 `config.js` 時，網站會以示範模式執行，信件只會被記錄、不會寄出。
+
+要真的寄信：
+
+1. 申請 [Resend](https://resend.com) 帳號與 API key（並驗證寄件網域）。
+2. 部署 Edge Function：`supabase functions deploy tick --no-verify-jwt`
+3. 設定密鑰：
+   ```
+   supabase secrets set RESEND_API_KEY=... MAIL_FROM="Overlap <noreply@你的網域>" SITE_URL=https://你的網站 TICK_SECRET=<隨機長字串>
+   ```
+4. 用 pg_cron 每 5 分鐘呼叫一次（在 SQL Editor 執行，先啟用 `pg_cron` 與 `pg_net` 擴充）：
+   ```sql
+   select cron.schedule('overlap-tick', '*/5 * * * *', $$
+     select net.http_post(
+       url := 'https://<project-ref>.supabase.co/functions/v1/tick',
+       headers := jsonb_build_object('x-tick-secret', '<TICK_SECRET>'));
+   $$);
+   ```
+
+`tick` 每次先依各投票的設定把該寄的信排進 `outbox`（`dedupe_key` 唯一，重跑不會重複寄），再逐封寄出並標記狀態。支援：邀請信、自動催促、到齊提案、到齊自動確認、確認信（附 .ics）、會前 1 天與 15 分鐘提醒、會後跟進。
 
 ## 已知限制
 
 - 主辦權限綁在建立者的瀏覽器。換裝置或清除瀏覽器資料後就無法確認或刪除該投票。
 - 任何人拿到連結都能填，沒有人數以外的濫用防護。公開上線前建議加上建立投票的頻率限制（例如在函式內計數，或前面加 Cloudflare Turnstile）。
-- 這一版沒有寄信、自動催促與寫入行事曆；下一步可以用 Supabase Edge Functions 加排程（pg_cron）處理。
+- 尚未串接 Google／Outlook 行事曆（衝突偵測與自動重排）與 LINE／Slack，介面上標為「即將推出」。
+- 寄信流程還沒有對真實的 Resend 與 Supabase 測試過；請先用自己的信箱跑一輪再對外使用。
+- 主辦人的最佳時段提案需要在「通知」分頁先設定主辦人信箱。
 - Realtime Broadcast 只是「有變動」的提示，資料本身一律重新用 `get_poll` 讀取，所以訊息掉了也只是晚幾秒更新。
