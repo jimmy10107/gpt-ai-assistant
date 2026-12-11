@@ -1,8 +1,10 @@
 // Overlap 工作流引擎：由 pg_cron 每 5 分鐘呼叫一次。
 // 1) 依各投票的自動化設定，把該寄的信排進 outbox（以 dedupe_key 保證不重複）
 // 2) 把 outbox 裡 queued 的信用 SMTP 寄出（寄件人：日南稻站的信箱）
-// 寄件帳密沿用專案既有的 Secrets：GMAIL_USER、GMAIL_APP_PASSWORD（與 rinan-library-mail 共用）。
-// 也可以用 SMTP_USER / SMTP_PASS 覆蓋。選填：SMTP_HOST（預設 smtp.gmail.com）、SMTP_PORT（預設 465）、MAIL_FROM_NAME、SITE_URL
+// 寄件設定只讀 Overlap 專用的 Secrets，與借書系統（rinan-library-mail 的 GMAIL_*）互不影響：
+//   OVERLAP_SMTP_USER  寄件信箱
+//   OVERLAP_SMTP_PASS  該信箱的應用程式密碼（建議為 Overlap 另外產生一組）
+// 選填：OVERLAP_SMTP_HOST（預設 smtp.gmail.com）、OVERLAP_SMTP_PORT（預設 465）、OVERLAP_MAIL_FROM_NAME、OVERLAP_SITE_URL
 // 呼叫驗證：x-tick-secret 標頭需等於 Vault 裡的 overlap_tick_secret（由資料庫產生，見 supabase/cron.sql）
 import { createClient } from "npm:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -10,14 +12,14 @@ import nodemailer from "npm:nodemailer@6.9.16";
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
 });
-const SITE = (Deno.env.get("SITE_URL") || "https://overlap-scheduler-five.vercel.app").replace(/\/$/, "");
-const SMTP_USER = Deno.env.get("SMTP_USER") || Deno.env.get("GMAIL_USER") || "";
-const SMTP_PASS = (Deno.env.get("SMTP_PASS") || Deno.env.get("GMAIL_APP_PASSWORD") || "").replace(/\s+/g, "");
-const PORT = Number(Deno.env.get("SMTP_PORT") || 465);
-const FROM_NAME = Deno.env.get("MAIL_FROM_NAME") || "日南稻站｜Overlap 疊時";
+const SITE = (Deno.env.get("OVERLAP_SITE_URL") || "https://overlap-scheduler-five.vercel.app").replace(/\/$/, "");
+const SMTP_USER = Deno.env.get("OVERLAP_SMTP_USER") || "";
+const SMTP_PASS = (Deno.env.get("OVERLAP_SMTP_PASS") || "").replace(/\s+/g, "");
+const PORT = Number(Deno.env.get("OVERLAP_SMTP_PORT") || 465);
+const FROM_NAME = Deno.env.get("OVERLAP_MAIL_FROM_NAME") || "日南稻站｜Overlap 疊時";
 const LOGO = "https://www.rinancommons.com/images/rinan-commons-circle-logo.png";
 const mailer = SMTP_USER && SMTP_PASS
-  ? nodemailer.createTransport({ host: Deno.env.get("SMTP_HOST") || "smtp.gmail.com", port: PORT, secure: PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } })
+  ? nodemailer.createTransport({ host: Deno.env.get("OVERLAP_SMTP_HOST") || "smtp.gmail.com", port: PORT, secure: PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } })
   : null;
 const WD = ["日", "一", "二", "三", "四", "五", "六"];
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -199,7 +201,7 @@ async function sha(s: string) {
 }
 
 async function flush() {
-  if (!mailer) return { sent: 0, failed: 0, mail: "not configured: GMAIL_USER / GMAIL_APP_PASSWORD missing" };
+  if (!mailer) return { sent: 0, failed: 0, mail: "not configured: OVERLAP_SMTP_USER / OVERLAP_SMTP_PASS missing" };
   const { data: rows } = await sb.from("outbox").select("*").eq("status", "queued").order("created_at").limit(40);
   let sent = 0, failed = 0;
   for (const row of rows ?? []) {
@@ -226,7 +228,7 @@ Deno.serve(async (req) => {
   const { data: ok } = await sb.rpc("overlap_tick_ok", { p: given });
   if (ok !== true) return new Response("forbidden", { status: 403 });
   // 寄信尚未設定時不跑工作流，避免催促次數被用掉卻沒寄出
-  if (!mailer) return Response.json({ sent: 0, failed: 0, mail: "not configured: GMAIL_USER / GMAIL_APP_PASSWORD missing" });
+  if (!mailer) return Response.json({ sent: 0, failed: 0, mail: "not configured: OVERLAP_SMTP_USER / OVERLAP_SMTP_PASS missing" });
   await runWorkflows();
   return Response.json(await flush());
 });
