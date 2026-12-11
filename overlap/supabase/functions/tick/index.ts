@@ -1,10 +1,8 @@
 // Overlap 工作流引擎：由 pg_cron 每 5 分鐘呼叫一次。
 // 1) 依各投票的自動化設定，把該寄的信排進 outbox（以 dedupe_key 保證不重複）
 // 2) 把 outbox 裡 queued 的信用 SMTP 寄出（寄件人：日南稻站的信箱）
-// 需要在 Supabase → Edge Functions → Secrets 設定：
-//   SMTP_USER  寄件信箱（例：日南稻站的 Gmail / Google Workspace 地址）
-//   SMTP_PASS  該信箱的「應用程式密碼」（Google 帳戶 → 安全性 → 兩步驟驗證 → 應用程式密碼）
-// 選填：SMTP_HOST（預設 smtp.gmail.com）、SMTP_PORT（預設 465）、MAIL_FROM_NAME（預設 日南稻站）、SITE_URL
+// 寄件帳密沿用專案既有的 Secrets：GMAIL_USER、GMAIL_APP_PASSWORD（與 rinan-library-mail 共用）。
+// 也可以用 SMTP_USER / SMTP_PASS 覆蓋。選填：SMTP_HOST（預設 smtp.gmail.com）、SMTP_PORT（預設 465）、MAIL_FROM_NAME、SITE_URL
 // 呼叫驗證：x-tick-secret 標頭需等於 Vault 裡的 overlap_tick_secret（由資料庫產生，見 supabase/cron.sql）
 import { createClient } from "npm:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -13,10 +11,11 @@ const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
   auth: { persistSession: false },
 });
 const SITE = (Deno.env.get("SITE_URL") || "https://overlap-scheduler-five.vercel.app").replace(/\/$/, "");
-const SMTP_USER = Deno.env.get("SMTP_USER") ?? "";
-const SMTP_PASS = (Deno.env.get("SMTP_PASS") ?? "").replace(/\s+/g, "");
+const SMTP_USER = Deno.env.get("SMTP_USER") || Deno.env.get("GMAIL_USER") || "";
+const SMTP_PASS = (Deno.env.get("SMTP_PASS") || Deno.env.get("GMAIL_APP_PASSWORD") || "").replace(/\s+/g, "");
 const PORT = Number(Deno.env.get("SMTP_PORT") || 465);
-const FROM_NAME = Deno.env.get("MAIL_FROM_NAME") || "日南稻站";
+const FROM_NAME = Deno.env.get("MAIL_FROM_NAME") || "日南稻站｜Overlap 疊時";
+const LOGO = "https://www.rinancommons.com/images/rinan-commons-circle-logo.png";
 const mailer = SMTP_USER && SMTP_PASS
   ? nodemailer.createTransport({ host: Deno.env.get("SMTP_HOST") || "smtp.gmail.com", port: PORT, secure: PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } })
   : null;
@@ -121,9 +120,12 @@ function render(kind: string, p: Poll, row: any): { subject: string; html: strin
 
 async function send(row: any, p: Poll) {
   const m = render(row.kind, p, row);
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#10212A">${m.html}<hr style="border:0;border-top:1px solid #ddd;margin:20px 0"><p style="font-size:12px;color:#667">由${esc(FROM_NAME)}透過 Overlap 疊時寄出。不想再收到？打開投票頁的「通知與信箱」即可退訂。</p></div>`;
+  const html = `<div style="background:#f2f0eb;padding:24px 12px;font-family:Arial,'Noto Sans TC','Microsoft JhengHei',sans-serif"><div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #dedbd3;border-radius:20px;overflow:hidden">`
+    + `<div style="padding:20px 24px;border-bottom:1px solid #e7e3da"><img src="${LOGO}" width="44" height="44" alt="" style="vertical-align:middle;border-radius:50%;object-fit:cover;margin-right:10px"><b style="font-size:17px;vertical-align:middle;color:#231f20">日南稻站｜揪時間</b></div>`
+    + `<div style="padding:24px;font-size:15px;line-height:1.8;color:#231f20">${m.html}</div>`
+    + `<div style="padding:16px 24px;background:#faf9f5;border-top:1px solid #e7e3da;font-size:12px;line-height:1.8;color:#6b675f">這封信由日南稻站的時間調查工具 Overlap 寄出。不想再收到？打開投票頁的「通知與信箱」按「不要再寄給我」。</div></div></div>`;
   await mailer!.sendMail({
-    from: { name: FROM_NAME, address: SMTP_USER }, to: row.to_email, subject: m.subject, html,
+    from: { name: FROM_NAME, address: SMTP_USER }, to: row.to_email, subject: m.subject, html, text: m.html.replace(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "$2：$1 ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
     attachments: m.attach && p.confirmed ? [{ filename: "event.ics", content: ics(p), contentType: "text/calendar; charset=utf-8" }] : undefined,
   });
 }
@@ -197,7 +199,7 @@ async function sha(s: string) {
 }
 
 async function flush() {
-  if (!mailer) return { sent: 0, failed: 0, mail: "not configured: set SMTP_USER and SMTP_PASS" };
+  if (!mailer) return { sent: 0, failed: 0, mail: "not configured: GMAIL_USER / GMAIL_APP_PASSWORD missing" };
   const { data: rows } = await sb.from("outbox").select("*").eq("status", "queued").order("created_at").limit(40);
   let sent = 0, failed = 0;
   for (const row of rows ?? []) {
@@ -224,7 +226,7 @@ Deno.serve(async (req) => {
   const { data: ok } = await sb.rpc("overlap_tick_ok", { p: given });
   if (ok !== true) return new Response("forbidden", { status: 403 });
   // 寄信尚未設定時不跑工作流，避免催促次數被用掉卻沒寄出
-  if (!mailer) return Response.json({ sent: 0, failed: 0, mail: "not configured: set SMTP_USER and SMTP_PASS" });
+  if (!mailer) return Response.json({ sent: 0, failed: 0, mail: "not configured: GMAIL_USER / GMAIL_APP_PASSWORD missing" });
   await runWorkflows();
   return Response.json(await flush());
 });
