@@ -203,6 +203,39 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex:none
 .logl{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13.5px}
 .logl li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 textarea{resize:vertical;font-family:inherit}
+
+/* ---- create form: question blocks + tap chips ---- */
+.create{gap:18px}
+.q{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.q legend{font-size:16px;font-weight:700;color:var(--ink);display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:0}
+.q legend b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--surface2);color:var(--accent);font-size:13px;font-family:var(--font-display)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.pick{position:relative}
+.pick input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.pick span{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:22px;background:var(--surface);font-size:14.5px;color:var(--ink);transition:background .15s,border-color .15s}
+.pick span small{color:var(--muted);font-size:12.5px}
+.pick input:hover+span{border-color:var(--accent)}
+.pick input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
+.pick input:checked+span small{color:inherit;opacity:.85}
+.pick input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+.hint{font-size:13px;color:var(--muted)}
+.hint b{color:var(--ink)}
+.err-t{font-size:13px;color:var(--bad);min-height:0}
+.err-t:empty{display:none}
+input[aria-invalid=true]{border-color:var(--bad)}
+.custom[hidden],.f[hidden]{display:none}
+.more-inline summary{cursor:pointer;color:var(--accent);font-size:13.5px;min-height:32px;display:flex;align-items:center}
+.more-inline .chips{margin-top:6px}
+.sum{background:var(--surface2);border-radius:10px;padding:12px 14px;font-size:14.5px;line-height:1.7}
+.sum b{display:block;font-size:13px;color:var(--muted);font-weight:500}
+.sum.bad{background:color-mix(in srgb,var(--bad) 12%,var(--surface));color:var(--bad)}
+.btn.big{min-height:48px;font-size:16px;width:100%}
+.cta{display:grid;gap:6px}
+.create .f>span{font-size:13px}
+#f-title{font-size:16px;min-height:44px}
+@media (pointer:coarse){select,input[type=text],input[type=number],input[type=date],input[type=datetime-local],textarea{font-size:16px}.btn,select,input[type=text],input[type=number],input[type=date],input[type=datetime-local]{min-height:44px}.tabs [role=tab]{min-height:44px}.btn.sm{min-height:36px}}
+@media (max-width:640px){.cta{position:sticky;bottom:0;background:var(--surface);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));margin:0 -16px;padding-inline:16px;border-top:1px solid var(--line);z-index:3}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -334,29 +367,72 @@ async function doVerify(tok){
 }
 
 /* ---------- home ---------- */
+/* Create form = 4 short questions, each answered with one tap (chips); custom inputs only appear when asked for (progressive disclosure).
+   A live sentence restates the whole setup in plain words so nobody confuses the candidate range with the event itself. */
+var DUR_OPTS=[[60,'1 小時'],[120,'2 小時'],[180,'3 小時'],[240,'半天（4 小時）']];
+var DUR_MORE=[[30,'30 分鐘'],[90,'1.5 小時'],[150,'2.5 小時'],[300,'5 小時'],[360,'6 小時']];
+var RANGE_OPTS=[['next7','接下來 7 天'],['nextweek','下週一到週日'],['next14','接下來 2 週'],['oneday','只有一天'],['custom','自訂範圍']];
+var HOUR_OPTS=[['all','白天到晚上','9','21'],['day','白天','9','18'],['eve','晚上','18','22'],['custom','自訂','','']];
+function mdw(d){return (d.getMonth()+1)+'/'+d.getDate()+'（'+WD[d.getDay()]+'）'}
+function durText(m){return m%60?(m/60).toFixed(1).replace('.0','')+' 小時':(m/60)+' 小時'}
+function chips(name,opts,val){return '<div class="chips" role="radiogroup">'+opts.map(function(o){return '<label class="pick"><input type="radio" name="'+name+'" value="'+o[0]+'"'+(String(o[0])===String(val)?' checked':'')+'><span>'+o[1]+'</span></label>'}).join('')+'</div>'}
 async function renderHome(){
   var root=$('#view');root.innerHTML='';
   setSync(DEMO?'示範模式：資料只存在這個分頁':'已連線',DEMO?'demo':'live');
   var wrap=el('div','home'),left=el('div'),lead=el('div','lead');
-  lead.appendChild(el('h1','','建立一個投票，把連結丟給大家'));
-  lead.appendChild(el('p','','不用註冊。大家打開連結塗上有空的時間，最佳時段自動排好。需要的話，再到「通知」與「工作流」分頁開啟邀請信、催促與確認信。'));
+  lead.appendChild(el('h1','','找出大家都有空的時間'));
+  lead.appendChild(el('p','','回答 4 個問題拿到連結，傳給大家塗上自己有空的時段。不用註冊，最適合的時間會自動排出來。'));
   left.appendChild(lead);
-  var card=el('form','card frm');
+  var card=el('form','card frm create');card.noValidate=true;
   card.innerHTML=
-    '<label class="f"><span>活動名稱</span><input type="text" id="f-title" maxlength="60" placeholder="例如：產品週會"></label>'+
-    '<div class="row2"><label class="f"><span>起始日期</span><input type="date" id="f-start"></label><label class="f"><span>天數</span><select id="f-days"><option value="1">1 天（單日）</option><option value="2">2 天</option><option value="3">3 天</option><option value="5">5 天</option><option value="7" selected>7 天</option><option value="10">10 天</option><option value="14">14 天</option></select></label></div>'+
-    '<div class="row2"><label class="f"><span>每天從</span><select id="f-from"></select></label><label class="f"><span>到</span><select id="f-to"></select></label></div>'+
-    '<details class="more"><summary>更多設定（選填）</summary><div class="frm" style="margin-top:10px"><div class="row2"><label class="f"><span>預計人數</span><input type="number" id="f-exp" min="0" max="200" placeholder="例如 5"></label><label class="f"><span>填寫截止</span><input type="datetime-local" id="f-dead"></label></div></div></details>'+
-    '<button class="btn primary" type="submit" id="f-go">建立投票</button><p class="note" id="f-msg" role="status"></p>'+
+    '<fieldset class="q"><legend><b>1</b>要約什麼？</legend><input type="text" id="f-title" maxlength="60" placeholder="例如：1 月讀書會" aria-label="活動名稱" aria-describedby="e-title" autocomplete="off"><p class="err-t" id="e-title" aria-live="polite"></p></fieldset>'+
+    '<fieldset class="q"><legend><b>2</b>活動本身要多久？</legend>'+chips('dur',DUR_OPTS,60)+
+      '<details class="more-inline"><summary>其他長度</summary>'+chips('dur',DUR_MORE,'')+'</details>'+
+      '<p class="hint">會找出「連續這麼久」大家都有空的時段，之後也能在結果頁改。</p></fieldset>'+
+    '<fieldset class="q"><legend><b>3</b>要從哪幾天裡挑？</legend>'+chips('range',RANGE_OPTS,'next7')+
+      '<div class="custom" id="c-range" hidden><div class="row2"><label class="f"><span id="l-start">第一個候選日</span><input type="date" id="f-start"></label>'+
+      '<label class="f" id="w-days"><span>共幾天</span><select id="f-days"></select></label></div></div>'+
+      '<p class="hint">這是讓大家勾選的<b>候選日期</b>，不是活動辦幾天。</p></fieldset>'+
+    '<fieldset class="q"><legend><b>4</b>每天哪段時間可以？</legend>'+chips('hours',HOUR_OPTS.map(function(o){return [o[0],o[1]+(o[2]?' <small>'+pad(o[2])+'–'+o[3]+'</small>':'')]}),'all')+
+      '<div class="custom" id="c-hours" hidden><div class="row2"><label class="f"><span>最早</span><select id="f-from"></select></label><label class="f"><span>最晚</span><select id="f-to"></select></label></div></div></fieldset>'+
+    '<div class="sum" id="f-sum" aria-live="polite"></div>'+
+    '<details class="more"><summary>更多設定（選填）</summary><div class="frm" style="margin-top:10px"><div class="row2"><label class="f"><span>預計幾個人填</span><input type="number" id="f-exp" min="0" max="200" inputmode="numeric" placeholder="例如 5"></label><label class="f"><span>填寫截止</span><input type="datetime-local" id="f-dead"></label></div><p class="hint">填了人數，結果頁會顯示還差幾個人。</p></div></details>'+
+    '<div class="cta"><button class="btn primary big" type="submit" id="f-go">建立並取得連結</button><p class="note" id="f-msg" role="status"></p></div>'+
     '<p class="note">時間以你的時區（'+TZ+'）顯示。主辦權限只存在這台裝置的瀏覽器。</p>';
   left.appendChild(card);
   var right=el('div'),h3=el('h3','','我的投票');h3.style.marginBottom='10px';right.appendChild(h3);
   var list=el('ul','plist');right.appendChild(list);
   wrap.appendChild(left);wrap.appendChild(right);root.appendChild(wrap);
-  var fromS=$('#f-from'),toS=$('#f-to');
-  for(var h=6;h<=22;h++){var o=el('option','',pad(h)+':00');o.value=h;fromS.appendChild(o)}
-  for(var h2=8;h2<=24;h2++){var o2=el('option','',pad(h2)+':00');o2.value=h2;toS.appendChild(o2)}
-  fromS.value=9;toS.value=21;$('#f-start').value=iso(nextMonday());
+  var fromS=$('#f-from'),toS=$('#f-to'),daysS=$('#f-days');
+  for(var h=6;h<=23;h++){var o=el('option','',pad(h)+':00');o.value=h;fromS.appendChild(o)}
+  for(var h2=7;h2<=24;h2++){var o2=el('option','',pad(h2)+':00');o2.value=h2;toS.appendChild(o2)}
+  for(var k=2;k<=14;k++){var o3=el('option','',k+' 天');o3.value=k;daysS.appendChild(o3)}
+  fromS.value=9;toS.value=21;daysS.value=7;$('#f-start').value=iso(new Date());
+  var val=function(n){var r=card.querySelector('input[name='+n+']:checked');return r?r.value:''};
+  card._state=function(){
+    var today=new Date();today.setHours(0,0,0,0);
+    var r=val('range'),start,days;
+    if(r==='next7'){start=today;days=7}else if(r==='next14'){start=today;days=14}else if(r==='nextweek'){start=nextMonday();days=7}
+    else{var a=$('#f-start').value.split('-').map(Number);start=a[0]?new Date(a[0],a[1]-1,a[2]):null;days=r==='oneday'?1:+daysS.value}
+    var hr=val('hours'),ho=HOUR_OPTS.filter(function(o){return o[0]===hr})[0],from=hr==='custom'?+fromS.value:+ho[2],to=hr==='custom'?+toS.value:+ho[3];
+    return {title:$('#f-title').value.trim(),dur:+val('dur')||60,start:start,days:days,from:from,to:to};
+  };
+  function sync(){
+    var r=val('range');$('#c-range').hidden=!(r==='oneday'||r==='custom');$('#w-days').hidden=r!=='custom';
+    $('#l-start').textContent=r==='oneday'?'哪一天':'第一個候選日';
+    $('#c-hours').hidden=val('hours')!=='custom';
+    var st=card._state(),sum=$('#f-sum'),err=problem(st,true);
+    if(err){sum.className='sum bad';sum.textContent=err;return}
+    var end=new Date(st.start);end.setDate(end.getDate()+st.days-1);
+    var dayTxt=st.days===1?mdw(st.start)+' ':mdw(st.start)+' ～ '+mdw(end)+'（'+st.days+' 天），每天 ';
+    sum.className='sum';
+    sum.innerHTML='';
+    sum.appendChild(el('b','','大家會看到：'));
+    sum.appendChild(document.createTextNode(dayTxt+pad(st.from)+':00–'+pad(st.to)+':00 的時間格，塗上自己有空的時段。系統會找出連續 '+durText(st.dur)+'、最多人能到的時段。'));
+  }
+  card.addEventListener('change',function(e){if(e.target.name==='dur'&&e.target.closest('.more-inline')===null){var d=card.querySelector('.more-inline');if(d)d.open=false}sync()});
+  card.addEventListener('input',function(e){if(e.target.id==='f-title'){$('#e-title').textContent='';$('#f-title').removeAttribute('aria-invalid')}sync()});
+  sync();
   card.addEventListener('submit',createPoll);
   if(!myPolls.length){right.appendChild(el('div','empty','這台裝置上還沒有投票。建立一個，或直接開朋友傳來的連結。'));return}
   myPolls.forEach(function(id){
@@ -365,24 +441,32 @@ async function renderHome(){
       if(!d){a.firstChild.textContent='已刪除的投票';return}
       var p=normPoll(d.poll),l0=dayLabel(p,0),l1=dayLabel(p,p.days-1);
       a.firstChild.textContent=p.title;
-      a.lastChild.textContent=l0.md+'（'+l0.wd+'）– '+l1.md+'（'+l1.wd+'）· 已回覆 '+d.responses.length+' 人'+(p.confirmed?' · 已確認':'')+(hostKeys[id]?' · 你是主辦':'');
-    }).catch(function(){a.firstChild.textContent='無法載入'});
+      a.lastChild.textContent=(p.days===1?l0.md+'（'+l0.wd+'）':l0.md+'（'+l0.wd+'）– '+l1.md+'（'+l1.wd+'）')+' · 已回覆 '+d.responses.length+' 人'+(p.confirmed?' · 已確認':'')+(hostKeys[id]?' · 你是主辦':'');
+    }).catch(function(){a.firstChild.textContent='無法載入，請檢查網路後重新整理'});
   });
+}
+function problem(st,soft){
+  if(!soft&&!st.title)return '請先填「要約什麼」，大家打開連結時會看到這個名稱。';
+  if(!st.start)return '請選擇候選日期。';
+  if(st.to-st.from<1)return '「最晚」要比「最早」晚至少 1 小時。';
+  if(st.dur>(st.to-st.from)*60)return '每天的時段只有 '+(st.to-st.from)+' 小時，放不下 '+durText(st.dur)+' 的活動。請把時段拉長，或縮短活動長度。';
+  return '';
 }
 async function createPoll(e){
   e.preventDefault();
-  var msg=$('#f-msg'),go=$('#f-go');
-  var title=$('#f-title').value.trim(),start=$('#f-start').value,from=+$('#f-from').value,to=+$('#f-to').value;
-  if(!title){msg.textContent='請輸入活動名稱。';return}
-  if(!start){msg.textContent='請選擇起始日期。';return}
-  if(to-from<1){msg.textContent='「到」要晚於「每天從」至少 1 小時。';return}
-  var id=rnd(10),key=rnd(32);
-  go.disabled=true;msg.textContent='建立中…';
+  var card=e.currentTarget,msg=$('#f-msg'),go=$('#f-go'),st=card._state(),err=problem(st,false);
+  if(err){
+    if(!st.title){$('#e-title').textContent=err;var t=$('#f-title');t.setAttribute('aria-invalid','true');t.focus()}else{msg.textContent=err}
+    return;
+  }
+  var id=rnd(10),key=rnd(32),auto=JSON.parse(JSON.stringify(DEFAULT_AUTO));auto.duration=st.dur;
+  go.disabled=true;go.textContent='建立中…';msg.textContent='';
   try{
-    await rpc('create_poll',{p_id:id,p_host_key:key,p_title:title,p_start:start,p_days:+$('#f-days').value,p_from:from,p_to:to,p_tz:TZ,p_expected:+$('#f-exp').value||0,p_deadline:$('#f-dead').value||''});
+    await rpc('create_poll',{p_id:id,p_host_key:key,p_title:st.title,p_start:iso(st.start),p_days:st.days,p_from:st.from,p_to:st.to,p_tz:TZ,p_expected:+$('#f-exp').value||0,p_deadline:$('#f-dead').value||''});
     hostKeys[id]=key;lsSet('overlap.hostKeys',hostKeys);myPolls.unshift(id);lsSet('overlap.myPolls',myPolls);
+    try{await rpc('set_automation',{p_id:id,p_host_key:key,p_settings:auto,p_host_email:null})}catch(_){/* duration falls back to 60 min */}
     location.hash='p-'+id;
-  }catch(err){msg.textContent='建立失敗：'+err.message;go.disabled=false}
+  }catch(err2){msg.textContent='建立失敗（'+err2.message+'）。你填的內容都還在，請檢查網路後再按一次。';go.disabled=false;go.textContent='建立並取得連結'}
 }
 
 /* ---------- poll view ---------- */
@@ -459,7 +543,7 @@ function openPoll(id){
         '<div class="legend"><span>他人空檔 <span class="ramp" aria-hidden="true"></span> 越深越多人</span><span><span class="sw a"></span>你：可以</span><span><span class="sw i"></span>你：勉強</span><span><span class="sw" style="border:3px solid var(--ink)"></span>選定時段</span></div>'+
         '<div class="insp" id="v-insp" aria-live="polite"></div></div>'+
         '<div class="rail"><div id="v-banner"></div>'+
-        '<div class="card"><h3>最佳時段（自動排名）</h3><div class="dur"><label for="v-dur">會議長度</label><select id="v-dur"><option value="30">30 分鐘</option><option value="60" selected>60 分鐘</option><option value="90">90 分鐘</option><option value="120">2 小時</option><option value="180">3 小時</option><option value="240">4 小時</option><option value="300">5 小時</option><option value="360">6 小時</option></select></div><ol class="rank" id="v-rank"></ol><div id="v-confirm" style="margin-top:12px"></div></div>'+
+        '<div class="card"><h3>最佳時段（自動排名）</h3><div class="dur"><label for="v-dur">活動長度</label><select id="v-dur"><option value="30">30 分鐘</option><option value="60" selected>1 小時</option><option value="90">1.5 小時</option><option value="120">2 小時</option><option value="150">2.5 小時</option><option value="180">3 小時</option><option value="240">4 小時</option><option value="300">5 小時</option><option value="360">6 小時</option></select></div><ol class="rank" id="v-rank"></ol><div id="v-confirm" style="margin-top:12px"></div></div>'+
         '<div class="card"><h3>分享</h3><div class="btns"><button class="btn" id="v-copy" type="button">複製投票連結</button><button class="btn danger" id="v-del" type="button" hidden>刪除投票</button></div><p class="note" id="v-copymsg" style="margin-top:8px">任何人打開連結就能填，不需要註冊。</p><input type="text" id="v-fb" readonly hidden aria-label="手動複製連結" style="margin-top:6px"></div>'+
         '</div></div></section>'+
       '<section class="panel" id="p-notify" role="tabpanel" hidden></section>'+
@@ -495,7 +579,8 @@ function openPoll(id){
   function renderHeader(ppl){
     $('#v-title').textContent=poll.title;
     var l0=dayLabel(poll,0),l1=dayLabel(poll,days-1);
-    var sub=l0.md+'（'+l0.wd+'）– '+l1.md+'（'+l1.wd+'）· 時區 '+(poll.tz||TZ);
+    var du=poll.automation&&poll.automation.duration;
+    var sub='候選日期 '+(days===1?l0.md+'（'+l0.wd+'）':l0.md+'（'+l0.wd+'）– '+l1.md+'（'+l1.wd+'）')+(du?' · 活動長度 '+durText(du):'')+' · 時區 '+(poll.tz||TZ);
     if(poll.deadline){var dd=new Date(poll.deadline);sub+=' · 截止 '+(dd.getMonth()+1)+'/'+dd.getDate()+' '+pad(dd.getHours())+':'+pad(dd.getMinutes())+(dd-Date.now()<0?'（已截止）':'')}
     if(poll.confirmed)sub+=' · 已確認：'+winLabel(poll,poll.confirmed);
     $('#v-sub').textContent=sub;
@@ -813,6 +898,7 @@ function openPoll(id){
           if(v==='work'&&weekday&&hr>=9&&hr<18)mine[d][s]=1;else if(v==='eve'&&hr>=18)mine[d][s]=1;else if(v==='none')mine[d][s]=0}}
       e.target.value='';dirty=true;changed();
     });
+    var dv=poll.automation&&poll.automation.duration;if(dv&&$('#v-dur option[value="'+dv+'"]'))$('#v-dur').value=String(dv);
     $('#v-dur').addEventListener('change',function(){selected=null;update()});
     $('#v-name').addEventListener('input',function(e){
       ident.name=e.target.value.trim();lsSet('overlap.ident',ident);

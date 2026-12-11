@@ -154,7 +154,7 @@ async function runWorkflows() {
     // 到齊（或截止）時：提案給主辦人 / 自動確認
     const allIn = p.expected > 0 && resp.length >= p.expected;
     if (!p.confirmed && resp.length > 0 && (allIn || (dl !== null && dl < now))) {
-      const w = bestWindow(p, resp);
+      const w = bestWindow(p, resp, Math.max(1, Math.round((a.duration ?? 60) / 30)));
       if (w && a.autoconfirm?.on && w.can / w.total * 100 >= (a.autoconfirm.min_pct ?? 100)) {
         await sb.from("polls").update({ confirmed: { d: w.d, s: w.s, len: w.len, at: now, auto: true } }).eq("id", p.id).is("confirmed", null);
       } else if (w && a.propose?.on) {
