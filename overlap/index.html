@@ -236,6 +236,7 @@ input[aria-invalid=true]{border-color:var(--bad)}
 @media (pointer:coarse){select,input[type=text],input[type=number],input[type=date],input[type=datetime-local],textarea{font-size:16px}.btn,select,input[type=text],input[type=number],input[type=date],input[type=datetime-local]{min-height:44px}.tabs [role=tab]{min-height:44px}.btn.sm{min-height:36px}}
 @media (max-width:640px){.cta{position:sticky;bottom:0;background:var(--surface);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));margin:0 -16px;padding-inline:16px;border-top:1px solid var(--line);z-index:3}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.mailoff{background:color-mix(in srgb,var(--warn) 14%,var(--surface));color:var(--ink);border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));border-radius:10px;padding:10px 14px;font-size:14px;margin-bottom:12px}
 </style>
 </head>
 <body>
@@ -269,6 +270,8 @@ var invTokens=lsGet('overlap.invTokens',{});
 /* ---------- backend: Supabase, or an in-memory demo when no config ---------- */
 var cfg=window.OVERLAP_CONFIG||{};
 var DEMO=!(cfg.url&&cfg.anonKey&&window.supabase);
+var MAIL=!DEMO&&!!cfg.mailEnabled; /* set mailEnabled:true in config.js only after the tick function + Resend are live */
+var MAILOFF='寄信服務還沒開通，這封信目前只在排隊、不會寄出。';
 var sb=DEMO?makeDemo():window.supabase.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:false,autoRefreshToken:false}});
 async function rpc(name,args){
   var r=await sb.rpc(name,args);
@@ -688,6 +691,7 @@ function openPoll(id){
   function buildNotify(){
     var p=$('#p-notify');p.innerHTML='';
     var wrap=el('div','cols2');p.appendChild(wrap);
+    if(!MAIL&&!DEMO){var nb=el('div','mailoff','📭 寄信服務尚未開通：可以先綁定信箱與建立名單，但目前不會真的寄出任何信。開通後，排隊中的信會依序寄出。');nb.setAttribute('role','note');p.appendChild(nb)}
     var c1=el('div','card');
     c1.innerHTML='<h3>我的提醒信箱</h3><p class="note" style="margin-bottom:10px">綁定後，時間確認與會前提醒會寄到你的信箱。只寄與這個投票有關的信，每封都有退訂連結。</p>'+
       '<div class="frm"><label class="f"><span>Email</span><input type="text" id="n-email" inputmode="email" autocomplete="email" placeholder="you@example.com"></label>'+
@@ -723,7 +727,7 @@ function openPoll(id){
     $('#n-p-confirmed').checked=mySub.prefs.confirmed!==false;$('#n-p-remind').checked=mySub.prefs.remind!==false;$('#n-p-changes').checked=!!mySub.prefs.changes;
     if(mySub.verified){st.appendChild(el('span','ok','✓ 已綁定 '+mySub.email))}
     else{
-      st.appendChild(el('span','warn','已寄出驗證信到 '+mySub.email+'，請點信中的連結完成綁定。'));
+      st.appendChild(el('span','warn',MAIL||DEMO?'已寄出驗證信到 '+mySub.email+'，請點信中的連結完成綁定。':'已記錄 '+mySub.email+'。'+MAILOFF+'開通後你會收到驗證信，點連結才算綁定完成。'));
       if(DEMO){var b=el('button','btn sm','模擬：我點了驗證連結');b.type='button';b.style.marginLeft='8px';b.addEventListener('click',async function(){try{await rpc('verify_subscription',{p_token:'demo-'+ident.pid});refreshSub()}catch(e){}});st.appendChild(b)}
     }
   }
@@ -765,20 +769,21 @@ function openPoll(id){
     if(!list.length){m.textContent=bad.length?'沒有可用的 Email：'+bad.join('、'):'請先貼上名單。';return}
     $('#n-invite').disabled=true;m.textContent='寄送中…';
     try{var c=await rpc('add_invites',{p_id:id,p_host_key:hostKeys[id],p_invites:list});
-      m.textContent=(DEMO?'已加入 '+c+' 位並記錄邀請信（示範模式不會真的寄出）。':'已加入 '+c+' 位，邀請信會在幾分鐘內寄出。')+(bad.length?' 略過格式不正確的：'+bad.join('、'):'');
+      m.textContent=(DEMO?'已加入 '+c+' 位並記錄邀請信（示範模式不會真的寄出）。':(MAIL?'已加入 '+c+' 位，邀請信會在幾分鐘內寄出。':'已加入 '+c+' 位。'+MAILOFF))+(bad.length?' 略過格式不正確的：'+bad.join('、'):'');
       $('#n-inv').value='';refreshHost()}
     catch(err){m.textContent='失敗：'+err.message}
     $('#n-invite').disabled=false;
   }
   async function nudgeNow(){
     var m=$('#n-inv-msg');
-    try{var c=await rpc('nudge_now',{p_id:id,p_host_key:hostKeys[id]});m.textContent=c?'已排入 '+c+' 封催促信'+(DEMO?'（示範模式不會真的寄出）。':'，幾分鐘內寄出。'):'沒有需要催促的人，或距離上次寄送不到 1 小時。';refreshHost()}
+    try{var c=await rpc('nudge_now',{p_id:id,p_host_key:hostKeys[id]});m.textContent=c?'已排入 '+c+' 封催促信'+(DEMO?'（示範模式不會真的寄出）。':(MAIL?'，幾分鐘內寄出。':'。'+MAILOFF)):'沒有需要催促的人，或距離上次寄送不到 1 小時。';refreshHost()}
     catch(err){m.textContent='失敗：'+err.message}
   }
 
   /* ----- flow tab ----- */
   function buildFlow(){
     var p=$('#p-flow');p.innerHTML='';
+    if(!MAIL&&!DEMO){var nb=el('div','mailoff','📭 寄信服務尚未開通：下面的設定會先存好，但在開通前不會寄出任何信。');p.appendChild(nb)}
     var wrap=el('div','cols2');p.appendChild(wrap);
     var c1=el('div','card');c1.id='f-card';wrap.appendChild(c1);
     var c2=el('div','card');c2.id='f-side';wrap.appendChild(c2);
@@ -830,6 +835,7 @@ function openPoll(id){
     log.slice(0,12).forEach(function(x){var l=el('li');l.appendChild(el('span','chip '+(x.status==='sent'?'good':x.status==='failed'?'bad':'wait'),x.status==='sent'?'已寄':x.status==='failed'?'失敗':'排隊'));l.appendChild(el('span','',(KIND[x.kind]||x.kind)+' → '+x.to));l.appendChild(el('span','note',fmtAt(new Date(x.at).getTime())));lg.appendChild(l)});
     side.appendChild(lg);
     if(DEMO)side.appendChild(el('p','note','示範模式只記錄「會寄出」的信，不會真的寄信。'));
+    else if(!MAIL)side.appendChild(el('p','note','寄信服務尚未開通：「排隊」的信都還沒寄出。'));
   }
   function onFlowChange(){
     var a=JSON.parse(JSON.stringify(poll.automation));
