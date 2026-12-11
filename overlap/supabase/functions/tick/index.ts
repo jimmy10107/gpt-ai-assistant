@@ -1,15 +1,25 @@
 // Overlap 工作流引擎：由 pg_cron 每 5 分鐘呼叫一次。
 // 1) 依各投票的自動化設定，把該寄的信排進 outbox（以 dedupe_key 保證不重複）
-// 2) 把 outbox 裡 queued 的信用 Resend 寄出
-// 需要的環境變數：RESEND_API_KEY, MAIL_FROM, SITE_URL, TICK_SECRET
-// （SUPABASE_URL 與 SUPABASE_SERVICE_ROLE_KEY 由平台自動提供）
+// 2) 把 outbox 裡 queued 的信用 SMTP 寄出（寄件人：日南稻站的信箱）
+// 需要在 Supabase → Edge Functions → Secrets 設定：
+//   SMTP_USER  寄件信箱（例：日南稻站的 Gmail / Google Workspace 地址）
+//   SMTP_PASS  該信箱的「應用程式密碼」（Google 帳戶 → 安全性 → 兩步驟驗證 → 應用程式密碼）
+// 選填：SMTP_HOST（預設 smtp.gmail.com）、SMTP_PORT（預設 465）、MAIL_FROM_NAME（預設 日南稻站）、SITE_URL
+// 呼叫驗證：x-tick-secret 標頭需等於 Vault 裡的 overlap_tick_secret（由資料庫產生，見 supabase/cron.sql）
 import { createClient } from "npm:@supabase/supabase-js@2";
+import nodemailer from "npm:nodemailer@6.9.16";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
 });
-const SITE = (Deno.env.get("SITE_URL") ?? "").replace(/\/$/, "");
-const FROM = Deno.env.get("MAIL_FROM") ?? "Overlap <onboarding@resend.dev>";
+const SITE = (Deno.env.get("SITE_URL") || "https://overlap-scheduler-five.vercel.app").replace(/\/$/, "");
+const SMTP_USER = Deno.env.get("SMTP_USER") ?? "";
+const SMTP_PASS = (Deno.env.get("SMTP_PASS") ?? "").replace(/\s+/g, "");
+const PORT = Number(Deno.env.get("SMTP_PORT") || 465);
+const FROM_NAME = Deno.env.get("MAIL_FROM_NAME") || "日南稻站";
+const mailer = SMTP_USER && SMTP_PASS
+  ? nodemailer.createTransport({ host: Deno.env.get("SMTP_HOST") || "smtp.gmail.com", port: PORT, secure: PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } })
+  : null;
 const WD = ["日", "一", "二", "三", "四", "五", "六"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -111,12 +121,11 @@ function render(kind: string, p: Poll, row: any): { subject: string; html: strin
 
 async function send(row: any, p: Poll) {
   const m = render(row.kind, p, row);
-  const body: any = { from: FROM, to: [row.to_email], subject: m.subject, html: m.html };
-  if (m.attach && p.confirmed) body.attachments = [{ filename: "event.ics", content: btoa(unescape(encodeURIComponent(ics(p)))) }];
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY")}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#10212A">${m.html}<hr style="border:0;border-top:1px solid #ddd;margin:20px 0"><p style="font-size:12px;color:#667">由${esc(FROM_NAME)}透過 Overlap 疊時寄出。不想再收到？打開投票頁的「通知與信箱」即可退訂。</p></div>`;
+  await mailer!.sendMail({
+    from: { name: FROM_NAME, address: SMTP_USER }, to: row.to_email, subject: m.subject, html,
+    attachments: m.attach && p.confirmed ? [{ filename: "event.ics", content: ics(p), contentType: "text/calendar; charset=utf-8" }] : undefined,
   });
-  if (!r.ok) throw new Error(`resend ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
 /* ---------- workflows ---------- */
@@ -188,25 +197,34 @@ async function sha(s: string) {
 }
 
 async function flush() {
-  const { data: rows } = await sb.from("outbox").select("*").eq("status", "queued").order("created_at").limit(50);
+  if (!mailer) return { sent: 0, failed: 0, mail: "not configured: set SMTP_USER and SMTP_PASS" };
+  const { data: rows } = await sb.from("outbox").select("*").eq("status", "queued").order("created_at").limit(40);
   let sent = 0, failed = 0;
   for (const row of rows ?? []) {
-    const { data: p } = await sb.from("polls").select("*").eq("id", row.poll_id).single();
+    const { data: p } = await sb.from("polls").select("*").eq("id", row.poll_id).maybeSingle();
     if (!p) { await sb.from("outbox").update({ status: "failed", error: "poll deleted" }).eq("id", row.id); continue; }
     try {
       await send(row, p as Poll);
-      await sb.from("outbox").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", row.id);
+      await sb.from("outbox").update({ status: "sent", sent_at: new Date().toISOString(), error: null }).eq("id", row.id);
       sent++;
     } catch (e) {
-      await sb.from("outbox").update({ status: "failed", error: String(e).slice(0, 300) }).eq("id", row.id);
+      const msg = String(e).slice(0, 300);
+      // 帳密錯誤時整批停下，信留在佇列，修好後會自動補寄
+      if (/auth|535|534|credential/i.test(msg)) return { sent, failed, mail: "auth error: " + msg };
+      await sb.from("outbox").update({ status: "failed", error: msg }).eq("id", row.id);
       failed++;
     }
   }
-  return { sent, failed };
+  return { sent, failed, mail: "ok" };
 }
 
 Deno.serve(async (req) => {
-  if (req.headers.get("x-tick-secret") !== Deno.env.get("TICK_SECRET")) return new Response("forbidden", { status: 403 });
+  const given = req.headers.get("x-tick-secret") ?? "";
+  if (!given) return new Response("forbidden", { status: 403 });
+  const { data: ok } = await sb.rpc("overlap_tick_ok", { p: given });
+  if (ok !== true) return new Response("forbidden", { status: 403 });
+  // 寄信尚未設定時不跑工作流，避免催促次數被用掉卻沒寄出
+  if (!mailer) return Response.json({ sent: 0, failed: 0, mail: "not configured: set SMTP_USER and SMTP_PASS" });
   await runWorkflows();
   return Response.json(await flush());
 });

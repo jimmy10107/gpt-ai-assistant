@@ -49,3 +49,10 @@
 - 寄信流程還沒有對真實的 Resend 與 Supabase 測試過；請先用自己的信箱跑一輪再對外使用。
 - 主辦人的最佳時段提案需要在「通知」分頁先設定主辦人信箱。
 - Realtime Broadcast 只是「有變動」的提示，資料本身一律重新用 `get_poll` 讀取，所以訊息掉了也只是晚幾秒更新。
+
+## 寄信（日南稻站信箱）
+
+- Edge Function `overlap-tick`（原始碼 `supabase/functions/tick/index.ts`）由 pg_cron 每 5 分鐘呼叫（`supabase/cron.sql`）。
+- 呼叫密鑰由資料庫產生並存在 Vault（`overlap_tick_secret`），不在程式碼裡。
+- 在 Supabase → Edge Functions → Secrets 設定 `SMTP_USER`（日南稻站信箱）與 `SMTP_PASS`（應用程式密碼）。未設定時函式不寄信、也不跑工作流。
+- 確認能寄出後，把 `config.js` 加上 `mailEnabled: true`，網頁上的「尚未開通」提示才會消失。

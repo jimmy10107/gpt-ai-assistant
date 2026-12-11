@@ -236,6 +236,19 @@ input[aria-invalid=true]{border-color:var(--bad)}
 @media (pointer:coarse){select,input[type=text],input[type=number],input[type=date],input[type=datetime-local],textarea{font-size:16px}.btn,select,input[type=text],input[type=number],input[type=date],input[type=datetime-local]{min-height:44px}.tabs [role=tab]{min-height:44px}.btn.sm{min-height:36px}}
 @media (max-width:640px){.cta{position:sticky;bottom:0;background:var(--surface);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));margin:0 -16px;padding-inline:16px;border-top:1px solid var(--line);z-index:3}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.gets{margin:0 0 12px;padding-left:1.2em;display:grid;gap:3px;font-size:14px;color:var(--ink)}
+.bound{display:grid;gap:4px;background:var(--surface2);border-radius:10px;padding:12px 14px}
+.bound b{font-size:15px;word-break:break-all}
+.bound .btns{margin-top:6px}
+#n-form[hidden]{display:none}
+.trackhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.invl{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.invl li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.invl .who{display:grid;min-width:0}
+.invl .who b,.invl .who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+a.btn.primary{color:var(--on-accent)}
+input[type=email]{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:44px;width:100%;font-size:16px}
 .mailoff{background:color-mix(in srgb,var(--warn) 14%,var(--surface));color:var(--ink);border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));border-radius:10px;padding:10px 14px;font-size:14px;margin-bottom:12px}
 </style>
 </head>
@@ -689,83 +702,98 @@ function openPoll(id){
 
   /* ----- notify tab ----- */
   function buildNotify(){
+    /* One email field for everyone. For the host the same address also receives the "best time" proposal,
+       so there is no second "host email" form. Inviting: link sharing first (LINE), email invites behind a disclosure. */
     var p=$('#p-notify');p.innerHTML='';
+    if(!MAIL&&!DEMO){var nb=el('div','mailoff','📭 寄信服務尚未開通：可以先填好信箱與名單，但目前不會真的寄出任何信。開通後，排隊中的信會依序寄出。');nb.setAttribute('role','note');p.appendChild(nb)}
     var wrap=el('div','cols2');p.appendChild(wrap);
-    if(!MAIL&&!DEMO){var nb=el('div','mailoff','📭 寄信服務尚未開通：可以先綁定信箱與建立名單，但目前不會真的寄出任何信。開通後，排隊中的信會依序寄出。');nb.setAttribute('role','note');p.appendChild(nb)}
+    var gets=host?'<li>大家填完或截止時，<b>最佳時段</b>寄給你</li>':'';
     var c1=el('div','card');
-    c1.innerHTML='<h3>我的提醒信箱</h3><p class="note" style="margin-bottom:10px">綁定後，時間確認與會前提醒會寄到你的信箱。只寄與這個投票有關的信，每封都有退訂連結。</p>'+
-      '<div class="frm"><label class="f"><span>Email</span><input type="text" id="n-email" inputmode="email" autocomplete="email" placeholder="you@example.com"></label>'+
-      '<div class="checks"><label><input type="checkbox" id="n-p-confirmed" checked> 時間確認時通知我</label><label><input type="checkbox" id="n-p-remind" checked> 會前提醒（前 1 天、前 15 分鐘）</label><label><input type="checkbox" id="n-p-changes"> 有人更新或改期時通知我</label></div>'+
-      '<div class="btns"><button class="btn primary" type="button" id="n-bind">綁定信箱</button><button class="btn" type="button" id="n-unbind" hidden>解除綁定</button></div>'+
-      '<div id="n-state" class="substate" role="status" aria-live="polite"></div></div>';
+    c1.innerHTML='<h3>'+(host?'你的信箱':'用信箱接收通知')+'</h3>'+
+      '<ul class="gets">'+gets+'<li>時間確定時寄確認信（附行事曆檔）</li><li>活動前 1 天、前 15 分鐘提醒</li></ul>'+
+      '<div class="frm" id="n-form"><label class="f"><span>Email</span><input type="email" id="n-email" inputmode="email" autocomplete="email" placeholder="you@example.com"></label>'+
+      '<details class="more-inline"><summary>選擇要收哪些信</summary><div class="checks"><label><input type="checkbox" id="n-p-confirmed" checked> 時間確定時通知我</label><label><input type="checkbox" id="n-p-remind" checked> 會前提醒</label><label><input type="checkbox" id="n-p-changes"> 有人改期時通知我</label></div></details>'+
+      '<button class="btn primary" type="button" id="n-bind">用這個信箱收通知</button></div>'+
+      '<div id="n-state" class="substate" role="status" aria-live="polite"></div>'+
+      '<p class="note" style="margin-top:8px">只寄與這個投票有關的信，每封都能退訂。</p>';
     wrap.appendChild(c1);
     if(host){
-      var c2=el('div','card');
-      c2.innerHTML='<h3>主辦人信箱</h3><p class="note" style="margin-bottom:10px">回覆到齊或截止時，系統會把「最佳時段提案」寄到這裡。</p><div class="frm"><label class="f"><span>你的 Email</span><input type="text" id="n-host-email" inputmode="email" placeholder="host@example.com"></label><div class="btns"><button class="btn" type="button" id="n-host-save">儲存</button></div><div class="note" id="n-host-msg" role="status"></div></div>';
-      wrap.appendChild(c2);
-      var c3=el('div','card wide');
-      c3.innerHTML='<h3>邀請與追蹤</h3><p class="note" style="margin-bottom:10px">貼上要邀請的人，每行一位，可以寫「名字 &lt;email&gt;」或只寫 email。系統會寄出邀請信，並追蹤誰還沒填。</p>'+
-        '<div class="frm"><textarea id="n-inv" rows="4" placeholder="小明 <ming@example.com>&#10;amy@example.com"></textarea><div class="btns"><button class="btn primary" type="button" id="n-invite">寄出邀請</button><button class="btn" type="button" id="n-now">立即催促未填的人</button></div><div class="note" id="n-inv-msg" role="status"></div></div>'+
-        '<div class="tblwrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>名字</th><th>Email</th><th>狀態</th><th>催促</th><th>最近寄送</th></tr></thead><tbody id="n-table"></tbody></table></div>';
+      var url=location.href.split('#')[0]+'#p-'+id;
+      var c3=el('div','card');
+      c3.innerHTML='<h3>邀請大家來填</h3>'+
+        '<p class="hint" style="margin-bottom:10px">最快的方式：把連結貼到群組。</p>'+
+        '<div class="btns"><a class="btn primary" id="n-line" target="_blank" rel="noopener">分享到 LINE</a><button class="btn" type="button" id="n-copy">複製連結</button></div>'+
+        '<p class="note" id="n-copymsg" role="status" style="margin-top:6px"></p>'+
+        '<details class="more" id="n-mailinv" style="margin-top:14px"><summary>用 Email 邀請，並自動催促沒填的人</summary>'+
+          '<div class="frm" style="margin-top:10px"><label class="f"><span>每行一個 Email（前面可以加名字）</span><textarea id="n-inv" rows="3" placeholder="ming@example.com&#10;小美 amy@example.com"></textarea></label>'+
+          '<button class="btn primary" type="button" id="n-invite">加入名單並寄邀請</button><div class="note" id="n-inv-msg" role="status"></div></div></details>'+
+        '<div id="n-track" style="margin-top:14px"></div>';
       wrap.appendChild(c3);
+      $('#n-line').href='https://line.me/R/msg/text/?'+encodeURIComponent('「'+poll.title+'」請點連結選出你有空的時間（免註冊）：\n'+url);
+      $('#n-copy').addEventListener('click',function(){copyText(url,function(){$('#n-copymsg').textContent='已複製，貼給大家就能填。'},function(){$('#n-copymsg').textContent=url})});
+      $('#n-invite').addEventListener('click',sendInvites);
     } else {
-      var c4=el('div','card');c4.innerHTML='<h3>主辦人專用</h3><p class="note">邀請名單、追蹤與寄信紀錄只有主辦人看得到。</p>';wrap.appendChild(c4);
+      var c4=el('div','card');c4.innerHTML='<h3>邀請別人</h3><p class="note">把這頁的網址傳給朋友就能填。Email 邀請與追蹤只有主辦人能用。</p>';wrap.appendChild(c4);
     }
     $('#n-bind').addEventListener('click',bindEmail);
-    $('#n-unbind').addEventListener('click',unbindEmail);
-    if(host){
-      $('#n-host-save').addEventListener('click',saveHostEmail);
-      $('#n-invite').addEventListener('click',sendInvites);
-      $('#n-now').addEventListener('click',nudgeNow);
-    }
   }
   async function refreshSub(){
     try{mySub=await rpc('my_subscription',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret})}catch(_){mySub=null}
-    var st=$('#n-state');if(!st)return;st.innerHTML='';
-    $('#n-unbind').hidden=!mySub;
+    var st=$('#n-state'),form=$('#n-form');if(!st)return;st.innerHTML='';
+    form.hidden=!!mySub;
     if(!mySub)return;
     $('#n-p-confirmed').checked=mySub.prefs.confirmed!==false;$('#n-p-remind').checked=mySub.prefs.remind!==false;$('#n-p-changes').checked=!!mySub.prefs.changes;
-    if(mySub.verified){st.appendChild(el('span','ok','✓ 已綁定 '+mySub.email))}
-    else{
-      st.appendChild(el('span','warn',MAIL||DEMO?'已寄出驗證信到 '+mySub.email+'，請點信中的連結完成綁定。':'已記錄 '+mySub.email+'。'+MAILOFF+'開通後你會收到驗證信，點連結才算綁定完成。'));
-      if(DEMO){var b=el('button','btn sm','模擬：我點了驗證連結');b.type='button';b.style.marginLeft='8px';b.addEventListener('click',async function(){try{await rpc('verify_subscription',{p_token:'demo-'+ident.pid});refreshSub()}catch(e){}});st.appendChild(b)}
-    }
+    var box=el('div','bound');
+    box.appendChild(el('b','',(mySub.verified?'✓ ':'')+mySub.email));
+    box.appendChild(el('span','note',mySub.verified?'已綁定，通知會寄到這裡。':(MAIL||DEMO?'請到信箱點驗證連結，才會開始收信。':MAILOFF+'開通後會先寄一封驗證信給你。')));
+    var acts=el('div','btns');
+    var chg=el('button','btn sm','換一個信箱');chg.type='button';chg.addEventListener('click',function(){form.hidden=false;$('#n-email').focus()});
+    var un=el('button','btn sm danger','不要再寄給我');un.type='button';un.addEventListener('click',unbindEmail);
+    acts.appendChild(chg);acts.appendChild(un);
+    if(DEMO&&!mySub.verified){var b=el('button','btn sm','模擬：我點了驗證連結');b.type='button';b.addEventListener('click',async function(){try{await rpc('verify_subscription',{p_token:'demo-'+ident.pid});refreshSub()}catch(e){}});acts.appendChild(b)}
+    box.appendChild(acts);st.appendChild(box);
   }
   async function bindEmail(){
     var email=$('#n-email').value.trim(),st=$('#n-state');
-    if(!validEmail(email)){st.textContent='請輸入正確的 Email。';return}
+    if(!validEmail(email)){st.textContent='這看起來不是 Email，請檢查一下（例如 name@gmail.com）。';$('#n-email').setAttribute('aria-invalid','true');$('#n-email').focus();return}
+    $('#n-email').removeAttribute('aria-invalid');
     var prefs={confirmed:$('#n-p-confirmed').checked,remind:$('#n-p-remind').checked,changes:$('#n-p-changes').checked};
-    $('#n-bind').disabled=true;
-    try{await rpc('subscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_email:email,p_prefs:prefs});$('#n-email').value='';await refreshSub();if(host)refreshHost()}
-    catch(err){st.textContent='綁定失敗：'+err.message}
-    $('#n-bind').disabled=false;
+    $('#n-bind').disabled=true;$('#n-bind').textContent='儲存中…';
+    try{
+      await rpc('subscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_email:email,p_prefs:prefs});
+      if(host)await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:poll.automation,p_host_email:email});
+      $('#n-email').value='';await refreshSub();if(host)refreshHost();
+    }catch(err){st.textContent='沒有存成功（'+err.message+'），請再按一次。'}
+    $('#n-bind').disabled=false;$('#n-bind').textContent='用這個信箱收通知';
   }
-  async function unbindEmail(){try{await rpc('unsubscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret});mySub=null;refreshSub()}catch(err){$('#n-state').textContent='解除失敗：'+err.message}}
+  async function unbindEmail(){
+    try{await rpc('unsubscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret});
+      if(host)await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:poll.automation,p_host_email:''});
+      mySub=null;refreshSub()}catch(err){$('#n-state').textContent='沒有成功（'+err.message+'），請再試一次。'}
+  }
   async function refreshHost(){
     if(!host)return;
     try{hostData=await rpc('host_view',{p_id:id,p_host_key:hostKeys[id]})}catch(_){return}
-    var he=$('#n-host-email');if(he&&document.activeElement!==he&&!he.dataset.touched)he.value=hostData.host_email||'';
-    var tb=$('#n-table');
-    if(tb){
-      tb.innerHTML='';
-      if(!hostData.invites.length){var tr=el('tr'),td=el('td','',  '還沒有邀請任何人。');td.colSpan=5;td.style.color='var(--muted)';tr.appendChild(td);tb.appendChild(tr)}
-      hostData.invites.forEach(function(i){
-        var tr=el('tr');tr.appendChild(el('td','',i.name||'—'));tr.appendChild(el('td','',i.email));
-        var s=el('td');s.appendChild(el('span','chip '+(i.status==='responded'?'good':'wait'),i.status==='responded'?'已填寫':'未填'));tr.appendChild(s);
-        tr.appendChild(el('td','num',String(i.nudges)));tr.appendChild(el('td','',i.last_sent?fmtAt(new Date(i.last_sent).getTime()):'—'));tb.appendChild(tr);
-      });
+    var tr=$('#n-track');
+    if(tr){
+      tr.innerHTML='';var inv=hostData.invites;
+      if(inv.length){
+        var wait=inv.filter(function(i){return i.status!=='responded'}).length;
+        var head=el('div','trackhead');head.appendChild(el('b','','Email 名單：'+(inv.length-wait)+' / '+inv.length+' 人已填'));
+        if(wait){var nb=el('button','btn sm','催促 '+wait+' 位沒填的人');nb.type='button';nb.id='n-now';nb.addEventListener('click',nudgeNow);head.appendChild(nb)}
+        tr.appendChild(head);
+        var ul=el('ul','invl');
+        inv.forEach(function(i){var li=el('li'),who=el('div','who');who.appendChild(el('b','',i.name||i.email));if(i.name)who.appendChild(el('span','note',i.email));li.appendChild(who);
+          li.appendChild(el('span','chip '+(i.status==='responded'?'good':'wait'),i.status==='responded'?'已填':'還沒填'+(i.nudges?' · 催過 '+i.nudges+' 次':'')));ul.appendChild(li)});
+        tr.appendChild(ul);
+        if(!$('#n-mailinv').open&&!$('#n-inv').value)$('#n-mailinv').open=false;
+      }
     }
     if(tab==='flow')renderFlow();
   }
-  async function saveHostEmail(){
-    var v=$('#n-host-email').value.trim(),m=$('#n-host-msg');
-    if(v&&!validEmail(v)){m.textContent='Email 格式不正確。';return}
-    try{await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:poll.automation,p_host_email:v});m.textContent=v?'已儲存。':'已清除。';$('#n-host-email').dataset.touched=''}
-    catch(err){m.textContent='儲存失敗：'+err.message}
-  }
   async function sendInvites(){
     var lines=$('#n-inv').value.split(/\n/).map(function(l){return l.trim()}).filter(Boolean),m=$('#n-inv-msg'),list=[],bad=[];
-    lines.forEach(function(l){var mm=l.match(/^(.*?)\s*<([^>]+)>$/),name=mm?mm[1].trim():'',email=(mm?mm[2]:l).trim();validEmail(email)?list.push({email:email,name:name}):bad.push(l)});
+    lines.forEach(function(l){var mm=l.match(/[^\s<>,;，、]+@[^\s<>,;，、]+/),email=mm?mm[0]:'',name=mm?l.replace(mm[0],'').replace(/[<>,;，、]/g,' ').trim():'';validEmail(email)?list.push({email:email,name:name}):bad.push(l)});
     if(!list.length){m.textContent=bad.length?'沒有可用的 Email：'+bad.join('、'):'請先貼上名單。';return}
     $('#n-invite').disabled=true;m.textContent='寄送中…';
     try{var c=await rpc('add_invites',{p_id:id,p_host_key:hostKeys[id],p_invites:list});
@@ -802,7 +830,7 @@ function openPoll(id){
     }
     c.insertAdjacentHTML('beforeend',
       row('nudge','自動催促未填的人','對邀請名單中還沒填的人，定時寄提醒信。','<div class="params">每 <input type="number" min="1" max="168" data-p="nudge.after_h" value="'+a.nudge.after_h+'"'+dis+'> 小時，最多 <input type="number" min="1" max="10" data-p="nudge.max" value="'+a.nudge.max+'"'+dis+'> 次</div>')+
-      row('propose','回覆到齊就提案給主辦人','人數達預計人數（或截止）時，寄出最佳時段給主辦人。需要在「通知」分頁設定主辦人信箱。')+
+      row('propose','回覆到齊就提案給主辦人','人數達預計人數（或截止）時，寄出最佳時段給主辦人。會寄到你在「通知與信箱」分頁填的信箱。')+
       row('autoconfirm','到齊後自動確認','不用等主辦人，最佳時段的出席率夠高就直接確認。','<div class="params">出席率至少 <input type="number" min="50" max="100" data-p="autoconfirm.min_pct" value="'+a.autoconfirm.min_pct+'"'+dis+'> %</div>')+
       row('confirmed_mail','確認後寄確認信（含行事曆檔）','寄給受邀者與已綁定信箱的人。')+
       row('remind','會前提醒','前 1 天與前 15 分鐘各寄一次。')+
@@ -921,8 +949,7 @@ function openPoll(id){
       try{await rpc('delete_poll',{p_id:id,p_host_key:hostKeys[id]});ping();myPolls=myPolls.filter(function(x){return x!==id});lsSet('overlap.myPolls',myPolls);location.hash='home'}
       catch(err){setStatus('刪除失敗：'+err.message,true)}
     });
-    var he=$('#n-host-email');if(he)he.addEventListener('input',function(){he.dataset.touched='1'});
-  }
+      }
 
   channel=sb.channel('poll-'+id,{config:{broadcast:{self:false}}});
   channel.on('broadcast',{event:'changed'},function(){if(!painting)fetchPoll()}).subscribe();
