@@ -344,7 +344,7 @@ async function renderHome(){
   var card=el('form','card frm');
   card.innerHTML=
     '<label class="f"><span>活動名稱</span><input type="text" id="f-title" maxlength="60" placeholder="例如：產品週會"></label>'+
-    '<div class="row2"><label class="f"><span>起始日期</span><input type="date" id="f-start"></label><label class="f"><span>天數</span><select id="f-days"><option value="3">3 天</option><option value="5">5 天</option><option value="7" selected>7 天</option><option value="10">10 天</option><option value="14">14 天</option></select></label></div>'+
+    '<div class="row2"><label class="f"><span>起始日期</span><input type="date" id="f-start"></label><label class="f"><span>天數</span><select id="f-days"><option value="1">1 天（單日）</option><option value="2">2 天</option><option value="3">3 天</option><option value="5">5 天</option><option value="7" selected>7 天</option><option value="10">10 天</option><option value="14">14 天</option></select></label></div>'+
     '<div class="row2"><label class="f"><span>每天從</span><select id="f-from"></select></label><label class="f"><span>到</span><select id="f-to"></select></label></div>'+
     '<details class="more"><summary>更多設定（選填）</summary><div class="frm" style="margin-top:10px"><div class="row2"><label class="f"><span>預計人數</span><input type="number" id="f-exp" min="0" max="200" placeholder="例如 5"></label><label class="f"><span>填寫截止</span><input type="datetime-local" id="f-dead"></label></div></div></details>'+
     '<button class="btn primary" type="submit" id="f-go">建立投票</button><p class="note" id="f-msg" role="status"></p>'+
@@ -459,7 +459,7 @@ function openPoll(id){
         '<div class="legend"><span>他人空檔 <span class="ramp" aria-hidden="true"></span> 越深越多人</span><span><span class="sw a"></span>你：可以</span><span><span class="sw i"></span>你：勉強</span><span><span class="sw" style="border:3px solid var(--ink)"></span>選定時段</span></div>'+
         '<div class="insp" id="v-insp" aria-live="polite"></div></div>'+
         '<div class="rail"><div id="v-banner"></div>'+
-        '<div class="card"><h3>最佳時段（自動排名）</h3><div class="dur"><label for="v-dur">會議長度</label><select id="v-dur"><option value="30">30 分鐘</option><option value="60" selected>60 分鐘</option><option value="90">90 分鐘</option><option value="120">2 小時</option></select></div><ol class="rank" id="v-rank"></ol><div id="v-confirm" style="margin-top:12px"></div></div>'+
+        '<div class="card"><h3>最佳時段（自動排名）</h3><div class="dur"><label for="v-dur">會議長度</label><select id="v-dur"><option value="30">30 分鐘</option><option value="60" selected>60 分鐘</option><option value="90">90 分鐘</option><option value="120">2 小時</option><option value="180">3 小時</option><option value="240">4 小時</option><option value="300">5 小時</option><option value="360">6 小時</option></select></div><ol class="rank" id="v-rank"></ol><div id="v-confirm" style="margin-top:12px"></div></div>'+
         '<div class="card"><h3>分享</h3><div class="btns"><button class="btn" id="v-copy" type="button">複製投票連結</button><button class="btn danger" id="v-del" type="button" hidden>刪除投票</button></div><p class="note" id="v-copymsg" style="margin-top:8px">任何人打開連結就能填，不需要註冊。</p><input type="text" id="v-fb" readonly hidden aria-label="手動複製連結" style="margin-top:6px"></div>'+
         '</div></div></section>'+
       '<section class="panel" id="p-notify" role="tabpanel" hidden></section>'+
