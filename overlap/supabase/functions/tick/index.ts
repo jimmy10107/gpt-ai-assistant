@@ -202,9 +202,14 @@ async function sha(s: string) {
 
 async function flush() {
   if (!mailer) return { sent: 0, failed: 0, mail: "not configured: OVERLAP_SMTP_USER / OVERLAP_SMTP_PASS missing" };
+  // 卡在 sending 超過 10 分鐘（函式中途當掉）的信放回佇列
+  await sb.from("outbox").update({ status: "queued" }).eq("status", "sending").lt("created_at", new Date(Date.now() - 10 * 60e3).toISOString());
   const { data: rows } = await sb.from("outbox").select("*").eq("status", "queued").order("created_at").limit(40);
   let sent = 0, failed = 0;
   for (const row of rows ?? []) {
+    // 先搶到這封信（queued → sending）才寄，兩個同時執行的函式不會重複寄
+    const { data: claimed } = await sb.from("outbox").update({ status: "sending" }).eq("id", row.id).eq("status", "queued").select("id");
+    if (!claimed?.length) continue;
     const { data: p } = await sb.from("polls").select("*").eq("id", row.poll_id).maybeSingle();
     if (!p) { await sb.from("outbox").update({ status: "failed", error: "poll deleted" }).eq("id", row.id); continue; }
     try {
@@ -214,7 +219,10 @@ async function flush() {
     } catch (e) {
       const msg = String(e).slice(0, 300);
       // 帳密錯誤時整批停下，信留在佇列，修好後會自動補寄
-      if (/auth|535|534|credential/i.test(msg)) return { sent, failed, mail: "auth error: " + msg };
+      if (/auth|535|534|credential/i.test(msg)) {
+        await sb.from("outbox").update({ status: "queued", error: msg }).eq("id", row.id);
+        return { sent, failed, mail: "auth error: " + msg };
+      }
       await sb.from("outbox").update({ status: "failed", error: msg }).eq("id", row.id);
       failed++;
     }
@@ -229,6 +237,8 @@ Deno.serve(async (req) => {
   if (ok !== true) return new Response("forbidden", { status: 403 });
   // 寄信尚未設定時不跑工作流，避免催促次數被用掉卻沒寄出
   if (!mailer) return Response.json({ sent: 0, failed: 0, mail: "not configured: OVERLAP_SMTP_USER / OVERLAP_SMTP_PASS missing" });
-  await runWorkflows();
+  // 資料庫觸發的即時呼叫只寄信；每 5 分鐘的排程才跑工作流
+  const body = await req.json().catch(() => ({}));
+  if (body?.only !== "flush") await runWorkflows();
   return Response.json(await flush());
 });

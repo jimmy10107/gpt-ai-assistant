@@ -195,6 +195,11 @@ begin
     raise exception 'not your subscription';
   end if;
   if (select count(*) from public.subscribers where poll_id = p_poll) >= 500 then raise exception 'too many subscribers'; end if;
+  -- 防止連按重寄：同一人每 60 秒最多一封驗證信
+  if exists (select 1 from public.outbox where poll_id = p_poll and kind = 'verify'
+             and dedupe_key like 'verify:' || p_poll || ':' || p_pid || ':%' and created_at > now() - interval '60 seconds') then
+    raise exception '剛寄過，請等 1 分鐘再試';
+  end if;
   v_tok := encode(extensions.gen_random_bytes(16), 'hex');
   insert into public.subscribers(poll_id, pid, email, secret_hash, verified, verify_hash, prefs)
     values (p_poll, p_pid, v_email, public._h(p_secret), false, public._h(v_tok), coalesce(p_prefs, '{"confirmed":true,"remind":true,"changes":false}'::jsonb))

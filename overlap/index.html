@@ -301,6 +301,10 @@ if(!ident||!ident.pid||!ident.secret){ident={pid:rnd(12),secret:rnd(32),name:''}
 var hostKeys=lsGet('overlap.hostKeys',{});
 var myPolls=lsGet('overlap.myPolls',[]);
 var invTokens=lsGet('overlap.invTokens',{});
+var subEmails=lsGet('overlap.subEmails',{}); // 只存在這台裝置，用來「重寄驗證信」
+var recheckSub=null;
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&recheckSub)recheckSub()});
+window.addEventListener('focus',function(){if(recheckSub)recheckSub()});
 
 /* ---------- backend: Supabase, or an in-memory demo when no config ---------- */
 var cfg=window.OVERLAP_CONFIG||{};
@@ -771,13 +775,30 @@ function openPoll(id){
     $('#n-p-confirmed').checked=mySub.prefs.confirmed!==false;$('#n-p-remind').checked=mySub.prefs.remind!==false;$('#n-p-changes').checked=!!mySub.prefs.changes;
     var box=el('div','bound');
     box.appendChild(el('b','',(mySub.verified?'✓ ':'')+mySub.email));
-    box.appendChild(el('span','note',mySub.verified?'已綁定，通知會寄到這裡。':(MAIL||DEMO?'請到信箱點驗證連結，才會開始收信。':MAILOFF+'開通後會先寄一封驗證信給你。')));
+    box.appendChild(el('span','note',mySub.verified?'已綁定，通知會寄到這裡。':(MAIL||DEMO?'驗證信約 1 分鐘內寄到（寄件人「日南稻站」，主旨「確認你的信箱」），點信裡的按鈕就完成。收件匣沒有的話，請看「垃圾郵件」或「促銷內容」。':MAILOFF+'開通後會先寄一封驗證信給你。')));
     var acts=el('div','btns');
+    if(!mySub.verified&&MAIL){
+      var rs=el('button','btn sm','沒收到？重寄驗證信');rs.type='button';rs.addEventListener('click',resendVerify);acts.appendChild(rs);
+      var ck=el('button','btn sm','我點好了，重新檢查');ck.type='button';ck.addEventListener('click',function(){refreshSub()});acts.appendChild(ck);
+    }
     var chg=el('button','btn sm','換一個信箱');chg.type='button';chg.addEventListener('click',function(){form.hidden=false;$('#n-email').focus()});
     var un=el('button','btn sm danger','不要再寄給我');un.type='button';un.addEventListener('click',unbindEmail);
     acts.appendChild(chg);acts.appendChild(un);
     if(DEMO&&!mySub.verified){var b=el('button','btn sm','模擬：我點了驗證連結');b.type='button';b.addEventListener('click',async function(){try{await rpc('verify_subscription',{p_token:'demo-'+ident.pid});refreshSub()}catch(e){}});acts.appendChild(b)}
     box.appendChild(acts);st.appendChild(box);
+    var rm=el('span','note','');rm.id='n-resend-msg';rm.setAttribute('aria-live','polite');box.appendChild(rm);
+    // 從信裡的連結驗證完再切回這一頁時，自動更新狀態
+    recheckSub=mySub.verified?null:function(){if($('#n-state'))refreshSub()};
+  }
+  async function resendVerify(){
+    var msg=$('#n-resend-msg'),email=subEmails[id],btn=this;
+    if(!email){$('#n-form').hidden=false;$('#n-email').focus();msg.textContent='請再輸入一次信箱，按「用這個信箱收通知」就會重寄。';return}
+    btn.disabled=true;msg.textContent='重寄中…';
+    try{
+      await rpc('subscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_email:email,p_prefs:mySub.prefs});
+      msg.textContent='已重寄，約 1 分鐘內會到。舊的那封連結會失效，請點新的這封。';
+      setTimeout(function(){btn.disabled=false},60000);
+    }catch(err){msg.textContent='沒有重寄成功（'+err.message+'），請稍後再試。';btn.disabled=false}
   }
   async function bindEmail(){
     var email=$('#n-email').value.trim(),st=$('#n-state');
@@ -787,6 +808,7 @@ function openPoll(id){
     $('#n-bind').disabled=true;$('#n-bind').textContent='儲存中…';
     try{
       await rpc('subscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret,p_email:email,p_prefs:prefs});
+      subEmails[id]=email;lsSet('overlap.subEmails',subEmails);
       if(host)await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:poll.automation,p_host_email:email});
       $('#n-email').value='';await refreshSub();if(host)refreshHost();
     }catch(err){st.textContent='沒有存成功（'+err.message+'），請再按一次。'}
@@ -794,6 +816,7 @@ function openPoll(id){
   }
   async function unbindEmail(){
     try{await rpc('unsubscribe',{p_poll:id,p_pid:ident.pid,p_secret:ident.secret});
+      delete subEmails[id];lsSet('overlap.subEmails',subEmails);recheckSub=null;
       if(host)await rpc('set_automation',{p_id:id,p_host_key:hostKeys[id],p_settings:poll.automation,p_host_email:''});
       mySub=null;refreshSub()}catch(err){$('#n-state').textContent='沒有成功（'+err.message+'），請再試一次。'}
   }
@@ -823,14 +846,14 @@ function openPoll(id){
     if(!list.length){m.textContent=bad.length?'沒有可用的 Email：'+bad.join('、'):'請先貼上名單。';return}
     $('#n-invite').disabled=true;m.textContent='寄送中…';
     try{var c=await rpc('add_invites',{p_id:id,p_host_key:hostKeys[id],p_invites:list});
-      m.textContent=(DEMO?'已加入 '+c+' 位並記錄邀請信（示範模式不會真的寄出）。':(MAIL?'已加入 '+c+' 位，邀請信會在幾分鐘內寄出。':'已加入 '+c+' 位。'+MAILOFF))+(bad.length?' 略過格式不正確的：'+bad.join('、'):'');
+      m.textContent=(DEMO?'已加入 '+c+' 位並記錄邀請信（示範模式不會真的寄出）。':(MAIL?'已加入 '+c+' 位，邀請信約 1 分鐘內寄出。':'已加入 '+c+' 位。'+MAILOFF))+(bad.length?' 略過格式不正確的：'+bad.join('、'):'');
       $('#n-inv').value='';refreshHost()}
     catch(err){m.textContent='失敗：'+err.message}
     $('#n-invite').disabled=false;
   }
   async function nudgeNow(){
     var m=$('#n-inv-msg');
-    try{var c=await rpc('nudge_now',{p_id:id,p_host_key:hostKeys[id]});m.textContent=c?'已排入 '+c+' 封催促信'+(DEMO?'（示範模式不會真的寄出）。':(MAIL?'，幾分鐘內寄出。':'。'+MAILOFF)):'沒有需要催促的人，或距離上次寄送不到 1 小時。';refreshHost()}
+    try{var c=await rpc('nudge_now',{p_id:id,p_host_key:hostKeys[id]});m.textContent=c?'已排入 '+c+' 封催促信'+(DEMO?'（示範模式不會真的寄出）。':(MAIL?'，約 1 分鐘內寄出。':'。'+MAILOFF)):'沒有需要催促的人，或距離上次寄送不到 1 小時。';refreshHost()}
     catch(err){m.textContent='失敗：'+err.message}
   }
 

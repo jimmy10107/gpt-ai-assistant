@@ -56,3 +56,6 @@
 - 呼叫密鑰由資料庫產生並存在 Vault（`overlap_tick_secret`），不在程式碼裡。
 - 在 Supabase → Edge Functions → Secrets 設定 Overlap 專用的 `OVERLAP_SMTP_USER`（寄件信箱）與 `OVERLAP_SMTP_PASS`（應用程式密碼），和借書系統的 `GMAIL_*` 分開。選填 `OVERLAP_MAIL_FROM_NAME`、`OVERLAP_SMTP_HOST`、`OVERLAP_SMTP_PORT`。未設定時函式不寄信、也不跑工作流。
 - 確認能寄出後，把 `config.js` 加上 `mailEnabled: true`，網頁上的「尚未開通」提示才會消失。
+
+### 即時寄信
+`supabase/instant.sql`：outbox 一有新信，資料庫觸發器就用 pg_net 叫 overlap-tick（`{"only":"flush"}`，只寄信），通常幾秒內寄出；每 5 分鐘的排程照常跑工作流並補寄。寄信前先把信從 queued 改成 sending（搶到才寄），兩個同時執行的函式不會重複寄。
