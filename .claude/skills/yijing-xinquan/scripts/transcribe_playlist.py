@@ -34,6 +34,20 @@ PROMPT = ("傅佩榮講解《易經》。乾卦、坤卦、屯、蒙、需、訟
           "占卦、動爻、本卦、之卦、吉凶悔吝、无咎。")
 
 
+def add_cuda_dlls():
+    """Windows：讓 faster-whisper 找到用 pip 裝的 cuBLAS / cuDNN（nvidia-cublas-cu12、nvidia-cudnn-cu12）。"""
+    if sys.platform != "win32":
+        return
+    import os
+    import site
+    for base in site.getsitepackages() + [site.getusersitepackages()]:
+        for sub in ("cublas", "cudnn"):
+            d = pathlib.Path(base) / "nvidia" / sub / "bin"
+            if d.is_dir():
+                os.add_dll_directory(str(d))
+                os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
+
+
 def playlist_ids():
     out = subprocess.run(["yt-dlp", "--flat-playlist", "--print", "%(id)s\t%(title)s", PLAYLIST],
                          check=True, capture_output=True, text=True).stdout
@@ -54,6 +68,7 @@ def main():
     ap.add_argument("--out", default="transcripts")
     args = ap.parse_args()
 
+    add_cuda_dlls()
     from faster_whisper import WhisperModel
     try:
         import opencc
